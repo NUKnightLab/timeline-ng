@@ -61,6 +61,24 @@ const BOOKKEEPING_ORIGIN = Symbol('bookkeeping');
  */
 const DERIVED_ORIGIN = Symbol('derived');
 
+/**
+ * Everything this browser's own author does, by origin.
+ *
+ * Used to tell "I typed that" from "that appeared" — see `foreignVersion`.
+ * It is deliberately a list of what is *ours* rather than a test for what is
+ * remote: a provider's origin is its own instance, so there is nothing stable
+ * to match on, and a new local origin that someone forgets to add here shows
+ * up as a harmless extra resync rather than a missed one.
+ */
+const LOCAL_ORIGINS: ReadonlySet<unknown> = new Set<unknown>([
+  USER_ORIGIN,
+  LOAD_ORIGIN,
+  BOOKKEEPING_ORIGIN,
+  DERIVED_ORIGIN,
+  MIRROR_ORIGIN,
+  ySyncPluginKey,
+]);
+
 /** Stack item meta key holding the HistoryTarget recorded when a change was captured. */
 const TARGET = 'target';
 
@@ -101,7 +119,28 @@ export class TimelineDoc {
   #staleMirrors = new Set<Y.XmlFragment>();
   #mirrorScheduled = false;
 
-  #onUpdate = () => this.#sync();
+  /**
+   * Bumped whenever the document changes other than by this author's typing.
+   *
+   * The snapshot below is reactive, so anything rendered from it — the slide
+   * list, the timeline — already follows along. What does not is `EventEditor`,
+   * whose fields are copies taken when it mounts; this is what tells it to
+   * re-read. See docs/phase2-plan.md [P31].
+   *
+   * Undo counts, and that is not a special case: the UndoManager applies its
+   * changes under its own origin, so "someone else edited this" and "you undid
+   * something off-screen" are the same event to a field that is holding a stale
+   * copy. One counter covers both.
+   */
+  #foreignVersion = $state(0);
+  get foreignVersion(): number {
+    return this.#foreignVersion;
+  }
+
+  #onUpdate = (_update: Uint8Array, origin: unknown) => {
+    if (!LOCAL_ORIGINS.has(origin)) this.#foreignVersion += 1;
+    this.#sync();
+  };
 
   #onAfterTransaction = (tr: Y.Transaction) => {
     if (tr.origin === MIRROR_ORIGIN) return;

@@ -30,11 +30,14 @@
     bodyFragment?: Y.XmlFragment | null;
     ondelete: () => void;
     /**
-     * Bumped after each undo or redo. The fields below are copies taken at
-     * mount, and an undo changes the slide in place, so they re-read the
-     * document when this moves — see resyncFrom.
+     * Bumped whenever the document changed other than by this author's typing.
+     *
+     * The fields below are copies taken at mount, so anything that edits the
+     * slide in place — an undo, or a collaborator — leaves them stale. They
+     * re-read when this moves; see resyncFrom. Originally this counted undos
+     * only, which was the same problem seen from one side.
      */
-    historyVersion?: number;
+    documentRevision?: number;
   }
 
   interface DateDraft {
@@ -48,7 +51,7 @@
 
   let {
     event, isTitle = false, index, takenIds = [], onchange, ondelete,
-    headlineFragment = null, bodyFragment = null, historyVersion = 0,
+    headlineFragment = null, bodyFragment = null, documentRevision = 0,
   }: Props = $props();
   // Snapshot the event prop — this component is keyed on selectedId and recreated
   // when the selection changes, so $state fields take the initial value. The one
@@ -515,11 +518,11 @@
     slideId      = next.unique_id ?? '';
   }
 
-  let lastHistoryVersion = untrack(() => historyVersion);
+  let lastRevision = untrack(() => documentRevision);
   $effect(() => {
-    const version = historyVersion;
-    if (version === lastHistoryVersion) return;
-    lastHistoryVersion = version;
+    const revision = documentRevision;
+    if (revision === lastRevision) return;
+    lastRevision = revision;
     untrack(() => resyncFrom(event));
   });
 

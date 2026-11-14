@@ -92,7 +92,7 @@
     /** Apply an undo or redo. Returns whether anything changed. */
     onapplyhistory: (direction: HistoryDirection) => boolean;
     /** Bumped after each undo or redo, so the slide editor re-reads its fields. */
-    historyVersion: number;
+    documentRevision: number;
     headlineFragment?: Y.XmlFragment | null;
     bodyFragment?: Y.XmlFragment | null;
     onsettingschange: (patch: Partial<TLSettings>) => void;
@@ -107,7 +107,7 @@
     canPublish, deletedItem, deletedItemLeaving, settings,
     headlineFragment = null, bodyFragment = null,
     onback, onsignout, ontitlechange, onselect, onadd, onaddtitle, ondelete, onupdate, onpublish, onexport, onexportcsv, onundo,
-    onsettingschange, onpeekhistory, onapplyhistory, historyVersion,
+    onsettingschange, onpeekhistory, onapplyhistory, documentRevision,
   }: Props = $props();
 
   /**
@@ -868,7 +868,7 @@
             ondelete={() => selectedId && ondelete(selectedId)}
             {headlineFragment}
             {bodyFragment}
-            {historyVersion}
+            {documentRevision}
           />
         {/key}
       {:else}

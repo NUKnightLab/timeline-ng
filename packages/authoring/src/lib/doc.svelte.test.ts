@@ -311,3 +311,65 @@ describe('cleanliness is about content, not its spelling', () => {
     expect(t.clean).toBe(true);
   });
 });
+
+describe('foreignVersion', () => {
+  // The distinction the editor needs: "I typed that" versus "that appeared".
+  // See docs/phase2-plan.md [P31].
+  //
+  // These edit `group` rather than a headline on purpose: `writeSlide` ignores
+  // rich text when a fragment owns the field, so an edit through this API that
+  // only touches prose is a no-op — which looks exactly like a counter that
+  // does not work.
+  const edited = (group: string): TLEvent => ({ ...moon, group });
+
+  it('does not move when this author edits', () => {
+    const doc = new TimelineDoc();
+    doc.load({ events: [moon] });
+    flushSync();
+    const before = doc.foreignVersion;
+
+    doc.updateEvent(doc.entries[0].key, edited('mine'));
+    flushSync();
+
+    expect(doc.entries[0].event.group).toBe('mine');
+    expect(doc.foreignVersion).toBe(before);
+  });
+
+  it('moves when an update arrives from somewhere else', async () => {
+    const Y = await import('yjs');
+    const mine = new TimelineDoc();
+    const theirs = new TimelineDoc();
+    mine.load({ events: [moon] });
+    flushSync();
+
+    // Put the two in step, then let the other one edit through the same API a
+    // second browser would use.
+    Y.applyUpdate(theirs.doc, Y.encodeStateAsUpdate(mine.doc));
+    theirs.updateEvent(theirs.entries[0].key, edited('theirs'));
+
+    const before = mine.foreignVersion;
+    Y.applyUpdate(mine.doc, Y.encodeStateAsUpdate(theirs.doc), 'some-remote-provider');
+    flushSync();
+
+    expect(mine.foreignVersion).toBeGreaterThan(before);
+    expect(mine.entries[0].event.group).toBe('theirs');
+  });
+
+  it('moves on undo, which is the same problem wearing a different hat', () => {
+    const doc = new TimelineDoc();
+    doc.load({ events: [moon] });
+    flushSync();
+
+    doc.updateEvent(doc.entries[0].key, edited('mine'));
+    flushSync();
+    const afterEdit = doc.foreignVersion;
+
+    expect(doc.undo()).toBe(true);
+    flushSync();
+
+    // The UndoManager applies under its own origin, so a field holding a stale
+    // copy learns about an off-screen undo the same way it learns about a
+    // collaborator.
+    expect(doc.foreignVersion).toBeGreaterThan(afterEdit);
+  });
+});

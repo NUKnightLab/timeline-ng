@@ -151,7 +151,7 @@
     outstanding: number;
   }[]>([]);
   /** Bumped after each undo or redo; the slide editor re-reads its fields when it moves. */
-  let historyVersion = $state(0);
+
 
   const timelineTitle = $derived(tldoc.title);
   const titleEvent = $derived(tldoc.titleEvent);
@@ -1386,7 +1386,6 @@
       const pendingDeletion = deletedItem?.stackItem ?? null;
       const changed = direction === 'undo' ? tldoc.undo() : tldoc.redo();
       if (!changed) return false;
-      historyVersion += 1;
       // A pull is an ordinary undoable edit, so undoing one puts the row back
       // on offer. Neither the open panel nor the subnav line watches the
       // document, so both are told here — without this, undo left the list
@@ -1398,7 +1397,7 @@
       if (pendingDeletion && !tldoc.hasUndoItem(pendingDeletion)) dismissDeletedItem();
       return true;
     }}
-    {historyVersion}
+    documentRevision={tldoc.foreignVersion}
   />
 {/if}
 
