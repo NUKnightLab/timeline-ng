@@ -6,7 +6,7 @@
  * does without layout.
  */
 import { describe, it, expect } from 'vitest';
-import { focusLeftContainer } from './focusLeave.ts';
+import { focusLeftContainer, isAuthorTyping } from './focusLeave.ts';
 
 function tree() {
   const page = document.createElement('div'); // the editor's scroll container
@@ -46,5 +46,44 @@ describe('focusLeftContainer', () => {
     const { editor } = tree();
     expect(focusLeftContainer(editor, null, true)).toBe(false);
     expect(focusLeftContainer(editor, null, false)).toBe(true);
+  });
+});
+
+describe('isAuthorTyping', () => {
+  function build(inner: string): { root: HTMLElement; find: (sel: string) => HTMLElement } {
+    const root = document.createElement('div');
+    root.innerHTML = inner;
+    document.body.append(root);
+    return { root, find: (sel) => root.querySelector(sel) as HTMLElement };
+  }
+
+  it.each(['input', 'textarea', 'select'])('counts a focused <%s>', (tag) => {
+    const { root, find } = build(`<${tag}></${tag}>`);
+    expect(isAuthorTyping(root, find(tag))).toBe(true);
+  });
+
+  it('counts a focused contenteditable, which is how rich text arrives', () => {
+    const { root, find } = build('<div contenteditable="true" id="prose"></div>');
+    expect(isAuthorTyping(root, find('#prose'))).toBe(true);
+  });
+
+  // Otherwise the panel would stay stale until the author clicked away from a
+  // button they were only about to press.
+  it('does not count a focused button', () => {
+    const { root, find } = build('<button type="button">Delete</button>');
+    expect(isAuthorTyping(root, find('button'))).toBe(false);
+  });
+
+  it('does not count a field in some other panel', () => {
+    const { root } = build('<input />');
+    const elsewhere = document.createElement('input');
+    document.body.append(elsewhere);
+    expect(isAuthorTyping(root, elsewhere)).toBe(false);
+  });
+
+  it('is false when nothing has focus, or there is no panel', () => {
+    const { root, find } = build('<input />');
+    expect(isAuthorTyping(root, null)).toBe(false);
+    expect(isAuthorTyping(null, find('input'))).toBe(false);
   });
 });

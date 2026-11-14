@@ -17,7 +17,7 @@
   import { fetchWikipediaImagePrefill } from '../lib/wikipediaPrefill.ts';
   import { fetchFlickrPrefill } from '../lib/flickrPrefill.ts';
   import { modalDialog } from '../lib/modalDialog.ts';
-  import { focusLeftContainer } from '../lib/focusLeave.ts';
+  import { focusLeftContainer, isAuthorTyping } from '../lib/focusLeave.ts';
 
   interface Props {
     event: TLEvent;
@@ -518,13 +518,63 @@
     slideId      = next.unique_id ?? '';
   }
 
+  /**
+   * The panel's root, so a resync can ask whether the author is inside it.
+   */
+  let rootEl: HTMLElement | undefined = $state();
+
+  /** A resync that arrived while the author was typing and is still owed. */
+  let resyncPending = false;
+
+  /**
+   * Is the author in the middle of typing somewhere in this panel?
+   *
+   * Asked at the moment of the resync rather than tracked through focus
+   * events, which is what makes this simple: moving between two fields fires
+   * `focusout` then `focusin`, and anything watching those has to tell that
+   * shuffle from actually leaving. A point-in-time question has no such
+   * problem. `focusLeftContainer` exists for the cases that genuinely need the
+   * event, which this is not.
+   */
+  const authorIsTyping = (): boolean => isAuthorTyping(rootEl, document.activeElement);
+
+  /**
+   * Take the document's version of this slide, unless that would type over
+   * the author.
+   *
+   * [P31]'s "local override while focused". Without it the first thing
+   * collaboration does is delete half a sentence someone is in the middle of:
+   * `resyncFrom` assigns every field, so a collaborator editing the caption
+   * would clear the group box under a cursor sitting in it. The resync is not
+   * dropped, only owed — `flushPendingResync` pays it when focus leaves.
+   */
   let lastRevision = untrack(() => documentRevision);
   $effect(() => {
     const revision = documentRevision;
     if (revision === lastRevision) return;
     lastRevision = revision;
+    if (untrack(authorIsTyping)) {
+      resyncPending = true;
+      return;
+    }
     untrack(() => resyncFrom(event));
   });
+
+  /**
+   * Pay off a deferred resync once the author has actually left.
+   *
+   * The microtask is what distinguishes leaving from moving: `focusout` fires
+   * before the next element takes focus, so asking immediately would say the
+   * author had gone every time they Tab between two fields.
+   */
+  function flushPendingResync(): void {
+    if (!resyncPending) return;
+    queueMicrotask(() => {
+      if (!resyncPending || authorIsTyping()) return;
+      resyncPending = false;
+      resyncFrom(event);
+    });
+  }
 
   /**
    * Commits on every keystroke, not on blur.
@@ -877,7 +927,7 @@
   </svg>
 {/snippet}
 
-<div class="editor">
+<div class="editor" bind:this={rootEl} onfocusout={flushPendingResync}>
 <div class="editor-body">
   <div class="editor-layout">
   <div class="editor-main">

@@ -31,3 +31,31 @@ export function focusLeftContainer(
   // Focus went nowhere. Trust the last pointerdown instead.
   return !pointerDownInside;
 }
+
+/**
+ * Is the author typing inside `container` right now?
+ *
+ * The question a resync has to ask before overwriting fields with the
+ * document's version of them — docs/phase2-plan.md [P31]. A collaborator's
+ * edit arrives as a whole-slide refresh, and without this it clears the box
+ * the author's cursor is sitting in.
+ *
+ * Deliberately a point-in-time question rather than something tracked through
+ * focus events: moving between two fields fires `focusout` then `focusin`, and
+ * anything listening has to tell that shuffle apart from actually leaving.
+ * `focusLeftContainer` above exists for the cases that genuinely need the
+ * event; this is not one.
+ *
+ * "Typing" means a control that holds unsubmitted text. A focused *button*
+ * does not count — the author is about to press something, not mid-word, and
+ * refusing to refresh then would strand the panel until they clicked away.
+ */
+export function isAuthorTyping(
+  container: HTMLElement | null | undefined,
+  active: Element | null,
+): boolean {
+  if (!container || !active || !container.contains(active)) return false;
+  const tag = active.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  return active instanceof HTMLElement && active.isContentEditable;
+}
