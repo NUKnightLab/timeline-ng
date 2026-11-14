@@ -237,6 +237,42 @@ export async function mintServiceAuth(aud: string, lxm: string, lifetimeSeconds 
 }
 
 /**
+ * The handle an account currently goes by, for showing a person to a person.
+ *
+ * The inverse of `resolveHandle`, and deliberately best-effort: a handle can
+ * change, an account can go away, and the network can be down. Every caller
+ * falls back to the DID, which is ugly and always right — the same trade
+ * `DraftSummary.ownerHandle` already makes.
+ *
+ * Cached for the session because a collaborator list re-renders far more
+ * often than anybody renames themselves.
+ */
+const _handleByDid = new Map<string, string>();
+
+export function cachedHandle(did: string): string | undefined {
+  return _handleByDid.get(did);
+}
+
+/** Remember a handle we already know, so the list can show it immediately. */
+export function rememberHandle(did: string, handle: string): void {
+  _handleByDid.set(did, handle.replace(/^@/, ''));
+}
+
+export async function handleForDid(did: string): Promise<string | null> {
+  const known = _handleByDid.get(did);
+  if (known) return known;
+  if (_state.status !== 'signed-in') return null;
+  try {
+    const resp = await _state.agent.com.atproto.repo.describeRepo({ repo: did });
+    const handle = resp.data.handle;
+    if (handle) _handleByDid.set(did, handle);
+    return handle ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Turn a handle into the DID that identifies the account for good.
  *
  * Invitations are typed as handles because that is what people know each

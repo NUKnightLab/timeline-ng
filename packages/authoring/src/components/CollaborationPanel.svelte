@@ -9,7 +9,7 @@
    * draft leaves this browser, the published timeline is untouched, and solo
    * timelines are unaffected — are on the screen rather than in a help page.
    */
-  import { getAuthState, resolveHandle } from '../lib/atproto.svelte.ts';
+  import { getAuthState, resolveHandle, handleForDid, cachedHandle, rememberHandle } from '../lib/atproto.svelte.ts';
   import { promote, setCollaborator, removeCollaborator, type Role } from '../lib/collabApi.ts';
 
   interface Props {
@@ -25,6 +25,26 @@
 
   const auth = $derived(getAuthState());
   const signedIn = $derived(auth.status === 'signed-in');
+
+  /**
+   * Handles for the DIDs on the list, resolved as they appear.
+   *
+   * A DID is the right thing to store and the wrong thing to show — nobody
+   * recognises one. Resolution is best-effort and the row falls back to the
+   * DID, so a renamed or unreachable account degrades to something ugly and
+   * correct rather than to a blank.
+   */
+  let handles = $state<Record<string, string>>({});
+  const shown = (did: string): string => handles[did] ?? cachedHandle(did) ?? did;
+
+  $effect(() => {
+    for (const did of Object.keys(collaborators)) {
+      if (handles[did]) continue;
+      void handleForDid(did).then((found) => {
+        if (found) handles = { ...handles, [did]: found };
+      });
+    }
+  });
 
   let busy = $state(false);
   let error = $state<string | null>(null);
@@ -53,11 +73,14 @@
 
   const invite = () =>
     run(async () => {
-      const did = await resolveHandle(handle);
+      const typed = handle.trim();
+      const did = await resolveHandle(typed);
       if (!did) {
-        error = `No account found for "${handle.trim()}".`;
+        error = `No account found for "${typed}".`;
         return;
       }
+      // We already know what they are called; no need to ask the network back.
+      if (!typed.startsWith('did:')) rememberHandle(did, typed);
       oncollaborators(await setCollaborator(collabId!, did, role));
       handle = '';
     });
@@ -96,7 +119,7 @@
       <ul class="collab__list">
         {#each Object.entries(collaborators) as [did, theirRole] (did)}
           <li class="collab__row">
-            <span class="collab__did">{did}</span>
+            <span class="collab__did" title={did}>{shown(did)}</span>
             <span class="collab__role">{theirRole === 'write' ? 'Can edit' : 'Can read'}</span>
             <button class="collab__remove" onclick={() => remove(did)} disabled={busy}>Remove</button>
           </li>
