@@ -129,6 +129,9 @@
 
   /* Every slide ID except the one being edited — so the editor can offer a
      generated ID that will not collide with a slide the author already has. */
+  /** Nothing to choose from, as opposed to nothing chosen — see [P32]. */
+  const isTimelineEmpty = $derived(entries.length === 0 && titleEvent === null);
+
   const otherSlideIds = $derived(
     [titleEvent?.unique_id, ...entries.map(e => e.event.unique_id)]
       .filter((id): id is string => !!id && id !== selectedEvent?.unique_id),
@@ -871,7 +874,7 @@
             {documentRevision}
           />
         {/key}
-      {:else}
+      {:else if isTimelineEmpty}
         <div class="editor-empty">
           <div class="editor-empty__inner">
             <p class="intro">Get started by adding slides to your timeline.</p>
@@ -879,6 +882,19 @@
               <button class="button button-secondary" onclick={onaddtitle}>+ Add title slide</button>
             {/if}
             <button class="button button-primary" onclick={onadd}>+ Add first event</button>
+          </div>
+        </div>
+      {:else}
+        <!--
+          Slides exist; none is open. This used to show the same "get started"
+          invitation as an empty timeline, because the branch was keyed on
+          selection rather than on the document — which is merely odd with one
+          author and exactly wrong for a collaborator, whose first sight of a
+          timeline somebody else filled would be an offer to start it. [P32].
+        -->
+        <div class="editor-empty">
+          <div class="editor-empty__inner">
+            <p class="intro">Choose a slide on the left to edit it.</p>
           </div>
         </div>
       {/if}
