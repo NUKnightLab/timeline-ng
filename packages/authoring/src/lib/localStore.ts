@@ -75,6 +75,21 @@ export interface DraftSummary {
    */
   ownerHandle?: string;
   /**
+   * The id this timeline was promoted under, once it has been.
+   *
+   * Its presence is what "this timeline is shared" means locally: the room to
+   * connect to, and the reason the editor reaches the network at all. Absent
+   * on every solo draft, which is the majority and stays entirely in this
+   * browser — docs/phase2-plan.md §3.3.
+   *
+   * Deliberately not the `atUri` and not this entry's `id`: the first is a
+   * fact about one account's repo and does not exist before publishing, and
+   * the second names an IndexedDB database in this browser alone, so two
+   * browsers holding the same timeline have different ones ([P3]).
+   */
+  collabId?: string;
+
+  /**
    * Set on a fork — the draft *Keep both* leaves behind ([P10], [P11] in
    * `docs/phase1-sync-conflicts.md`).
    *

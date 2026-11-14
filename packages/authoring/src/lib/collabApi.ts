@@ -1,0 +1,114 @@
+/**
+ * Talking to the collaboration server about who may edit a draft.
+ *
+ * Separate from `collabSession.ts`, which owns the socket: this is the
+ * ordinary-request half — promoting a timeline and managing its collaborator
+ * list. Both authenticate the same way, with a short-lived service auth token
+ * the PDS signs ([P4]).
+ */
+import { mintServiceAuth } from './atproto.svelte.ts';
+
+const COLLAB_URL = import.meta.env.VITE_COLLAB_URL as string | undefined;
+const COLLAB_DID = import.meta.env.VITE_COLLAB_DID as string | undefined;
+const SERVICE_LXM = 'com.knightlab.drafts.connect';
+
+/** Whether this build can talk to a collaboration server at all. */
+export const collabAvailable = (): boolean => !!COLLAB_URL && !!COLLAB_DID;
+
+/** A collaborator's level. The owner has none — see the worker's [P22]. */
+export type Role = 'write' | 'read';
+
+export class CollabRequestFailed extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = 'CollabRequestFailed';
+  }
+}
+
+/**
+ * A fresh id for a timeline about to be promoted.
+ *
+ * [P3] calls for a server-minted id, and its reasoning is about what the key
+ * must *not* be: not the `at://` URI, which is a fact about one account's
+ * repo, and not anything the browser already holds, since `newDocId()` is a
+ * per-browser IndexedDB name. A random id generated here is neither of those,
+ * and the server still decides who owns it — promotion is first-come and
+ * refuses anyone but the owner afterwards — so the property that matters
+ * survives without a round trip whose only job is to return a number.
+ */
+export const newCollabId = (): string => crypto.randomUUID();
+
+/** The collaboration server speaks over HTTP on the same host as the socket. */
+function httpBase(): string {
+  return COLLAB_URL!.replace(/^ws/, 'http').replace(/\/$/, '');
+}
+
+/**
+ * Service auth travels as a subprotocol on the socket, which an ordinary
+ * request cannot do — so here it is a header. Same token, same check.
+ */
+async function authorized(path: string, body: unknown): Promise<Response> {
+  const token = await mintServiceAuth(COLLAB_DID!, SERVICE_LXM);
+  return fetch(`${httpBase()}${path}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Sec-WebSocket-Protocol': `atproto-service-auth, ${token}`,
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+async function refuse(response: Response): Promise<never> {
+  throw new CollabRequestFailed(await response.text(), response.status);
+}
+
+export interface Promotion {
+  owner: string;
+  /** True when this call created it, false when it was already ours. */
+  created: boolean;
+}
+
+/**
+ * Claim a draft id on the server, making this account its owner.
+ *
+ * Idempotent for the owner, so a retry after a dropped response cannot lose
+ * the timeline; refused with 409 if someone else got there first, which with
+ * a random id means something has gone badly wrong rather than that two
+ * people collided.
+ */
+export async function promote(collabId: string): Promise<Promotion> {
+  const response = await authorized(`/draft/${collabId}/promote`, {});
+  if (!response.ok) await refuse(response);
+  const body = (await response.json()) as { owner: string };
+  return { owner: body.owner, created: response.status === 201 };
+}
+
+/** Invite someone, or change what they may do. Owner only. */
+export async function setCollaborator(
+  collabId: string,
+  did: string,
+  role: Role,
+): Promise<Record<string, Role>> {
+  const response = await authorized(`/draft/${collabId}/collaborators`, { did, role });
+  if (!response.ok) await refuse(response);
+  return ((await response.json()) as { collaborators: Record<string, Role> }).collaborators;
+}
+
+/**
+ * Remove a collaborator.
+ *
+ * The server closes any socket they are holding, so this takes effect on a
+ * session already open rather than at their next connection.
+ */
+export async function removeCollaborator(
+  collabId: string,
+  did: string,
+): Promise<Record<string, Role>> {
+  const response = await authorized(`/draft/${collabId}/collaborators`, { did, role: null });
+  if (!response.ok) await refuse(response);
+  return ((await response.json()) as { collaborators: Record<string, Role> }).collaborators;
+}
