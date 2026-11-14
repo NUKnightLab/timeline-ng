@@ -23,6 +23,15 @@ import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
 import * as syncProtocol from 'y-protocols/sync';
 import { AUTH_PROTOCOL, DID_HEADER, EXPIRY_HEADER } from './authProtocol.ts';
+import {
+  capabilitiesFor,
+  withCollaborator,
+  withoutCollaborator,
+  OwnerCannotBeCollaborator,
+  type Capabilities,
+  type Membership,
+  type Role,
+} from './membership.ts';
 
 /** y-websocket's two message kinds. Awareness is relayed, never interpreted. */
 const MESSAGE_SYNC = 0;
@@ -30,6 +39,12 @@ const MESSAGE_AWARENESS = 1;
 
 /** Storage key holding the compacted document as a single merged update. */
 const DOC_KEY = 'doc';
+
+/** Storage key holding who owns this draft and who was invited — Stage 2. */
+const MEMBERSHIP_KEY = 'membership';
+
+/** y-websocket's sync sub-types, needed to tell a request from a write. */
+const SYNC_STEP1 = 0;
 
 /**
  * Prefix for updates that have arrived since the last compaction.
@@ -115,17 +130,31 @@ export class DraftRoom implements DurableObject {
     if (pending.size) await this.ctx.storage.delete([...pending.keys()]);
   }
 
+  /** Who owns this draft and who was invited, or null if never promoted. */
+  async #membership(): Promise<Membership | null> {
+    return (await this.ctx.storage.get<Membership>(MEMBERSHIP_KEY)) ?? null;
+  }
+
   async fetch(request: Request): Promise<Response> {
-    if (request.headers.get('Upgrade') !== 'websocket') {
-      return new Response('Expected a WebSocket upgrade.', { status: 426 });
-    }
     // Set by the entry point, which does not forward a request it has not
     // authenticated. A room is never reachable from outside it.
     const did = request.headers.get(DID_HEADER);
     const expiry = Number(request.headers.get(EXPIRY_HEADER));
-    if (!did || !Number.isFinite(expiry)) {
-      return new Response('Unauthenticated.', { status: 401 });
+    if (!did) return new Response('Unauthenticated.', { status: 401 });
+
+    const url = new URL(request.url);
+    if (url.pathname.endsWith('/promote')) return this.#promote(did);
+    if (url.pathname.endsWith('/collaborators')) return this.#manageCollaborators(request, did);
+
+    if (request.headers.get('Upgrade') !== 'websocket') {
+      return new Response('Expected a WebSocket upgrade.', { status: 426 });
     }
+    if (!Number.isFinite(expiry)) return new Response('Unauthenticated.', { status: 401 });
+
+    // The whole of "any draft id opens a room to anyone" being closed: an
+    // unpromoted draft has no owner, so nobody has any capability on it.
+    const can = capabilitiesFor(await this.#membership(), did);
+    if (!can.read) return new Response('Not a collaborator on this draft.', { status: 403 });
 
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
@@ -137,7 +166,9 @@ export class DraftRoom implements DurableObject {
     // can find a person's sockets — which is what Stage 2's access control
     // will revoke against. The expiry rides in the attachment beside it.
     this.ctx.acceptWebSocket(server, [did]);
-    server.serializeAttachment({ did, expiry });
+    // Capabilities travel with the socket rather than being recomputed per
+    // message: they were decided once, and an attachment survives hibernation.
+    server.serializeAttachment({ did, expiry, can });
 
     // Echoing the subprotocol is not optional: a browser that offered one and
     // is answered without it fails the connection.
@@ -162,6 +193,12 @@ export class DraftRoom implements DurableObject {
       return;
     }
     if (kind !== MESSAGE_SYNC) return;
+
+    // A read-only collaborator may ask what the document is and may not say
+    // what it should be. Checked before `readSyncMessage`, which applies as it
+    // decodes — there is no "undo that" afterwards.
+    const can = (ws.deserializeAttachment() as { can?: Capabilities } | null)?.can;
+    if (!can?.write && decoding.peekVarUint(decoder) !== SYNC_STEP1) return;
 
     const doc = await this.#doc();
     const reply = encoding.createEncoder();
@@ -191,6 +228,68 @@ export class DraftRoom implements DurableObject {
       // rows-written is the tightest limit on the free plan (§10.8).
       await this.#persist(changes.length === 1 ? changes[0] : Y.mergeUpdates(changes));
     }
+  }
+
+  /**
+   * Claim an unowned draft, or confirm an existing claim.
+   *
+   * Promotion is what brings a room into existence as far as access control is
+   * concerned — [P6]: a Durable Object exists because a timeline was promoted,
+   * never because it has collaborators. Idempotent for the owner so a retried
+   * request cannot hand the draft to somebody else, and refused for anyone
+   * else so a draft id cannot be claimed out from under its author.
+   */
+  async #promote(did: string): Promise<Response> {
+    const existing = await this.#membership();
+    if (existing) {
+      const status = existing.owner === did ? 200 : 409;
+      return Response.json({ owner: existing.owner, promoted: true }, { status });
+    }
+    const membership: Membership = { owner: did, collaborators: {} };
+    await this.ctx.storage.put(MEMBERSHIP_KEY, membership);
+    return Response.json({ owner: did, promoted: true }, { status: 201 });
+  }
+
+  /**
+   * Invite, change or remove a collaborator. The owner's privilege alone.
+   */
+  async #manageCollaborators(request: Request, did: string): Promise<Response> {
+    const membership = await this.#membership();
+    if (!capabilitiesFor(membership, did).invite) {
+      return new Response('Only the owner may change who can collaborate.', { status: 403 });
+    }
+    let body: { did?: string; role?: Role | null };
+    try {
+      body = (await request.json()) as typeof body;
+    } catch {
+      return new Response('Expected a JSON body.', { status: 400 });
+    }
+    if (typeof body.did !== 'string' || !body.did.startsWith('did:')) {
+      return new Response('Expected a DID.', { status: 400 });
+    }
+
+    let next: Membership;
+    try {
+      next = body.role
+        ? withCollaborator(membership!, body.did, body.role)
+        : withoutCollaborator(membership!, body.did);
+    } catch (cause) {
+      if (cause instanceof OwnerCannotBeCollaborator) {
+        return new Response(cause.message, { status: 400 });
+      }
+      throw cause;
+    }
+    await this.ctx.storage.put(MEMBERSHIP_KEY, next);
+
+    // Someone whose access just changed should not keep the socket they opened
+    // under the old answer — [P5] applied to authorization rather than to
+    // identity. Tags make their sockets findable without walking all of them.
+    if (!capabilitiesFor(next, body.did).read) {
+      for (const socket of this.ctx.getWebSockets(body.did)) {
+        socket.close(4403, 'no longer a collaborator on this draft');
+      }
+    }
+    return Response.json({ collaborators: next.collaborators });
   }
 
   /**

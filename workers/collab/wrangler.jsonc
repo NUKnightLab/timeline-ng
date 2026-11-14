@@ -1,11 +1,12 @@
 {
   // No `env` block, and that is deliberate rather than unfinished.
   //
-  // This worker has no authentication: the route accepts any draft id and
-  // opens a room on it, so deploying it anywhere reachable would publish an
-  // open collaboration relay. Stage 1 of docs/phase2-plan.md adds the
-  // identity check ([P4] — atproto service auth); add an environment then,
-  // and restore `deploy` in package.json with it.
+  // Stage 1 added the identity check and Stage 2 the access control, so a
+  // room is no longer open to anyone who can guess its id. What is still
+  // missing is the other half of Stage 2: nothing in the authoring app can
+  // promote a timeline or invite anyone, and [P8]'s case — a browser holding
+  // a local draft of a timeline that has just been promoted — is unhandled.
+  // Add an environment when that is done, and restore `deploy` with it.
   //
   // `wrangler dev` is unaffected and is how this is meant to be run today.
   "$schema": "node_modules/wrangler/config-schema.json",

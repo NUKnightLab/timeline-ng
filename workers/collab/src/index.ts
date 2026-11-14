@@ -34,9 +34,12 @@ function protocols(request: Request): string[] {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    const match = /^\/draft\/([A-Za-z0-9_-]{1,128})$/.exec(url.pathname);
+    // `/draft/<id>` upgrades to a socket; `/draft/<id>/promote` and
+    // `/draft/<id>/collaborators` are ordinary requests the room answers.
+    const match = /^\/draft\/([A-Za-z0-9_-]{1,128})(\/promote|\/collaborators)?$/.exec(url.pathname);
     if (!match) return new Response('Not found.', { status: 404 });
-    if (request.headers.get('Upgrade') !== 'websocket') {
+    const isSocket = !match[2];
+    if (isSocket && request.headers.get('Upgrade') !== 'websocket') {
       return new Response('Expected a WebSocket upgrade.', { status: 426 });
     }
 
