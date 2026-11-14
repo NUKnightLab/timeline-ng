@@ -1,0 +1,227 @@
+<script lang="ts">
+  /**
+   * Promoting a timeline, and saying who may edit it.
+   *
+   * The copy here is [P7]: promotion is explicit, and the author is told what
+   * it means before it happens. "Invite someone" quietly meaning "put my draft
+   * on Knight Lab's servers" is defensible in a design document and
+   * indefensible in a screenshot, so the three facts an author needs — the
+   * draft leaves this browser, the published timeline is untouched, and solo
+   * timelines are unaffected — are on the screen rather than in a help page.
+   */
+  import { getAuthState, resolveHandle } from '../lib/atproto.svelte.ts';
+  import { promote, setCollaborator, removeCollaborator, type Role } from '../lib/collabApi.ts';
+
+  interface Props {
+    /** The id this timeline was promoted under, or null if it has not been. */
+    collabId: string | null;
+    /** Who may edit, by DID. Empty is normal — a promoted timeline need have nobody. */
+    collaborators: Record<string, Role>;
+    onpromoted: (collabId: string, owner: string) => void;
+    oncollaborators: (collaborators: Record<string, Role>) => void;
+  }
+
+  let { collabId, collaborators, onpromoted, oncollaborators }: Props = $props();
+
+  const auth = $derived(getAuthState());
+  const signedIn = $derived(auth.status === 'signed-in');
+
+  let busy = $state(false);
+  let error = $state<string | null>(null);
+  let handle = $state('');
+  let role = $state<Role>('write');
+
+  async function run(work: () => Promise<void>) {
+    busy = true;
+    error = null;
+    try {
+      await work();
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : String(cause);
+    } finally {
+      busy = false;
+    }
+  }
+
+  const share = () =>
+    run(async () => {
+      const { newCollabId } = await import('../lib/collabApi.ts');
+      const id = newCollabId();
+      const { owner } = await promote(id);
+      onpromoted(id, owner);
+    });
+
+  const invite = () =>
+    run(async () => {
+      const did = await resolveHandle(handle);
+      if (!did) {
+        error = `No account found for "${handle.trim()}".`;
+        return;
+      }
+      oncollaborators(await setCollaborator(collabId!, did, role));
+      handle = '';
+    });
+
+  const remove = (did: string) =>
+    run(async () => {
+      oncollaborators(await removeCollaborator(collabId!, did));
+    });
+</script>
+
+<section class="collab" aria-label="Collaboration">
+  {#if !signedIn}
+    <p class="collab__intro">Sign in to work on this timeline with other people.</p>
+  {:else if !collabId}
+    <h3 class="collab__heading">Work on this with other people</h3>
+    <p class="collab__intro">
+      To let someone else edit this timeline, its draft has to live on a Knight Lab
+      server rather than only in this browser. That is how their changes reach you
+      and yours reach them.
+    </p>
+    <p class="collab__intro collab__intro--quiet">
+      Your published timeline is unaffected: it stays in your account, and you are
+      still the only person who can publish it. Timelines you work on alone never
+      leave this browser.
+    </p>
+    <button class="button button-primary" onclick={share} disabled={busy}>
+      {busy ? 'Setting up…' : 'Share this draft'}
+    </button>
+  {:else}
+    <h3 class="collab__heading">Who can edit this</h3>
+    {#if Object.keys(collaborators).length === 0}
+      <p class="collab__intro collab__intro--quiet">
+        Nobody yet. This draft is shared, but only you can open it.
+      </p>
+    {:else}
+      <ul class="collab__list">
+        {#each Object.entries(collaborators) as [did, theirRole] (did)}
+          <li class="collab__row">
+            <span class="collab__did">{did}</span>
+            <span class="collab__role">{theirRole === 'write' ? 'Can edit' : 'Can read'}</span>
+            <button class="collab__remove" onclick={() => remove(did)} disabled={busy}>Remove</button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+
+    <div class="collab__invite">
+      <label class="collab__label" for="collab-handle">Invite by handle</label>
+      <input
+        id="collab-handle"
+        class="collab__input"
+        bind:value={handle}
+        placeholder="someone.bsky.social"
+        disabled={busy}
+      />
+      <select class="collab__select" bind:value={role} disabled={busy} aria-label="What they can do">
+        <option value="write">Can edit</option>
+        <option value="read">Can read</option>
+      </select>
+      <button class="button button-secondary" onclick={invite} disabled={busy || !handle.trim()}>
+        Invite
+      </button>
+    </div>
+    <p class="collab__intro collab__intro--quiet">
+      They need an account of their own; invitations do not create one.
+    </p>
+  {/if}
+
+  {#if error}
+    <p class="collab__error" role="alert">{error}</p>
+  {/if}
+</section>
+
+<style>
+  .collab {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    padding: 0.9rem 1.25rem;
+  }
+
+  .collab__heading {
+    margin: 0;
+    font-size: 1rem;
+  }
+
+  .collab__intro {
+    margin: 0;
+    font-size: 0.85rem;
+    line-height: 1.45;
+  }
+
+  .collab__intro--quiet {
+    color: #5a6670;
+  }
+
+  .collab__list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+  }
+
+  .collab__row {
+    display: flex;
+    align-items: baseline;
+    gap: 0.6rem;
+    font-size: 0.82rem;
+  }
+
+  .collab__did {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .collab__role {
+    margin-left: auto;
+    color: #5a6670;
+    white-space: nowrap;
+  }
+
+  .collab__remove {
+    padding: 0.1rem 0.45rem;
+    background: #fff;
+    border: 1px solid #d0d7dd;
+    border-radius: 4px;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .collab__invite {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .collab__label {
+    flex-basis: 100%;
+    font-size: 0.8rem;
+    color: #5a6670;
+  }
+
+  .collab__input {
+    flex: 1 1 12rem;
+    padding: 0.3rem 0.5rem;
+    border: 1px solid #d0d7dd;
+    border-radius: 4px;
+    font: inherit;
+  }
+
+  .collab__select {
+    padding: 0.3rem 0.4rem;
+    border: 1px solid #d0d7dd;
+    border-radius: 4px;
+    font: inherit;
+  }
+
+  .collab__error {
+    margin: 0;
+    font-size: 0.82rem;
+    color: #611a15;
+  }
+</style>

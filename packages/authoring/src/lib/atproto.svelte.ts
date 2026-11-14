@@ -236,6 +236,27 @@ export async function mintServiceAuth(aud: string, lxm: string, lifetimeSeconds 
   return resp.data.token;
 }
 
+/**
+ * Turn a handle into the DID that identifies the account for good.
+ *
+ * Invitations are typed as handles because that is what people know each
+ * other by, and stored as DIDs because a handle is a label its owner can
+ * change — an invitation that stopped applying when someone renamed
+ * themselves would be a quiet way to lose access.
+ */
+export async function resolveHandle(handle: string): Promise<string | null> {
+  if (_state.status !== 'signed-in') throw new Error('Not signed in.');
+  const cleaned = handle.trim().replace(/^@/, '');
+  if (!cleaned) return null;
+  if (cleaned.startsWith('did:')) return cleaned;
+  try {
+    const resp = await _state.agent.com.atproto.identity.resolveHandle({ handle: cleaned });
+    return resp.data.did;
+  } catch {
+    return null;
+  }
+}
+
 export async function uploadBlob(file: Blob): Promise<ATProtoBlobRef> {
   if (_state.status !== 'signed-in') throw new Error('Not signed in.');
   const { agent } = _state;
