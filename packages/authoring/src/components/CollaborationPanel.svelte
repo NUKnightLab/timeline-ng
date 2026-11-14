@@ -106,8 +106,14 @@
       still the only person who can publish it. Timelines you work on alone never
       leave this browser.
     </p>
+    <!--
+      "Invite collaborators" rather than "Share this draft": the second
+      collides with the Share drawer, which is about links to the *published*
+      timeline. It is also truer to the design — Phase 2 has one trigger for
+      promotion, and it is inviting somebody ([P6], Q12).
+    -->
     <button class="button button-primary" onclick={share} disabled={busy}>
-      {busy ? 'Setting up…' : 'Share this draft'}
+      {busy ? 'Setting up…' : 'Invite collaborators'}
     </button>
   {:else}
     <h3 class="collab__heading">Who can edit this</h3>
