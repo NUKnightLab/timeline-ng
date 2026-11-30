@@ -17,13 +17,24 @@
     collabId: string | null;
     /** Who may edit, by DID. Empty is normal — a promoted timeline need have nobody. */
     collaborators: Record<string, Role>;
+    /**
+     * Who owns this room.
+     *
+     * Never an entry in `collaborators` — ownership is a property of the
+     * timeline, not a role someone was given ([P22]). But the heading asks who
+     * can edit, and the owner plainly can, so the list composes the two rather
+     * than reporting the data structure.
+     */
+    owner?: string | null;
+    /** Whether this account may change the list. The owner, and only them. */
+    canInvite?: boolean;
     /** The link that gets an invited person into this room, once promoted. */
     inviteUrl?: string | null;
     onpromoted: (collabId: string, owner: string) => void;
     oncollaborators: (collaborators: Record<string, Role>) => void;
   }
 
-  let { collabId, collaborators, inviteUrl = null, onpromoted, oncollaborators }: Props = $props();
+  let { collabId, collaborators, owner = null, canInvite = false, inviteUrl = null, onpromoted, oncollaborators }: Props = $props();
 
   const auth = $derived(getAuthState());
   const signedIn = $derived(auth.status === 'signed-in');
@@ -40,7 +51,7 @@
   const shown = (did: string): string => handles[did] ?? cachedHandle(did) ?? did;
 
   $effect(() => {
-    for (const did of Object.keys(collaborators)) {
+    for (const did of [...(owner ? [owner] : []), ...Object.keys(collaborators)]) {
       if (handles[did]) continue;
       void handleForDid(did).then((found) => {
         if (found) handles = { ...handles, [did]: found };
@@ -140,26 +151,35 @@
       {busy ? 'Setting up…' : 'Invite collaborators'}
     </button>
   {:else}
-    <h3 class="collab__heading">Who can edit this</h3>
-    {#if Object.keys(collaborators).length === 0}
-      <!--
-        Answers the heading and nothing else. The previous line said the draft
-        was "shared, but only you can open it", which contradicts itself and
-        describes the plumbing rather than the question the author asked.
-      -->
-      <p class="collab__intro collab__intro--quiet">Nobody yet. Invite someone below.</p>
-    {:else}
-      <ul class="collab__list">
-        {#each Object.entries(collaborators) as [did, theirRole] (did)}
-          <li class="collab__row">
-            <span class="collab__did" title={did}>{shown(did)}</span>
-            <span class="collab__role">{theirRole === 'write' ? 'Can edit' : 'Can read'}</span>
+    <!--
+      Not "who can edit this": the list holds three kinds of answer — the
+      owner, people who can edit, and people who can only read — so a heading
+      naming one of them misdescribes the other two.
+    -->
+    <h3 class="collab__heading">Who has access</h3>
+    <ul class="collab__list">
+      {#if owner}
+        <li class="collab__row">
+          <span class="collab__did" title={owner}>{shown(owner)}</span>
+          <span class="collab__role">Owner</span>
+        </li>
+      {/if}
+      {#each Object.entries(collaborators) as [did, theirRole] (did)}
+        <li class="collab__row">
+          <span class="collab__did" title={did}>{shown(did)}</span>
+          <span class="collab__role">{theirRole === 'write' ? 'Can edit' : 'Can read'}</span>
+          {#if canInvite}
             <button class="collab__remove" onclick={() => remove(did)} disabled={busy}>Remove</button>
-          </li>
-        {/each}
-      </ul>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+
+    {#if canInvite && Object.keys(collaborators).length === 0}
+      <p class="collab__intro collab__intro--quiet">Nobody else yet. Invite someone below.</p>
     {/if}
 
+    {#if canInvite}
     <div class="collab__invite">
       <label class="collab__label" for="collab-handle">Invite by handle</label>
       <input
@@ -177,7 +197,8 @@
         Invite
       </button>
     </div>
-    {#if inviteUrl}
+    {/if}
+    {#if inviteUrl && canInvite}
       <!--
         Inviting someone grants them access; it does not tell them. There is no
         notification channel here by design (coauthoring.md §6.3), so the link

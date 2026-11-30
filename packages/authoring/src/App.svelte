@@ -73,6 +73,8 @@
    * draft has no owner but its author, so everything stays available.
    */
   let collabIsOwner = $state<boolean | null>(null);
+  /** The DID that owns the room. Shown in the list; never an entry in it ([P22]). */
+  let collabOwner = $state<string | null>(null);
 
   /*
    * Keep the document's view of ownership in step with the server's.
@@ -90,6 +92,7 @@
     try {
       const m = await fetchMembership(id);
       collaborators = m.collaborators;
+      collabOwner = m.owner;
       collabIsOwner = m.can.publish;
     } catch {
       // Leave it unknown rather than guessing generous: publishing stays off
@@ -416,6 +419,7 @@
     collabId = summary?.collabId ?? null;
     collaborators = {};
     collabIsOwner = null;
+    collabOwner = null;
     if (collabId) void loadMembership(collabId);
     collabError = null;
     collabNeedsAuth = false;
@@ -979,6 +983,7 @@
         view = 'editor';
         collabId = room;
         collabIsOwner = null;
+        collabOwner = null;
         void loadMembership(room);
         try {
           collab = await attachCollab(tldoc.doc, room);
@@ -1066,6 +1071,7 @@
     collabId = id;
     collaborators = {};
     collabIsOwner = true; // we just claimed it
+    collabOwner = owner;
     if (docId) noteDraft({ id: docId, title: timelineTitle, collabId: id, atUri: atUri ?? undefined, clean: pdsClean });
     drafts = listDrafts();
     try {
@@ -1471,6 +1477,8 @@
     collabEnabled={collabAvailable()}
     {collabId}
     {collaborators}
+    {collabOwner}
+    canInvite={collabIsOwner === true}
     {collabInviteUrl}
     onpromoted={handlePromoted}
     oncollaborators={(next) => (collaborators = next)}

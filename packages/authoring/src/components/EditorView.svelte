@@ -59,6 +59,10 @@
     /** Set once this timeline has been promoted — docs/phase2-plan.md [P3]. */
     collabId?: string | null;
     collaborators?: Record<string, 'write' | 'read'>;
+    /** Who owns the room, for the list. Not a collaborator — [P22]. */
+    collabOwner?: string | null;
+    /** Whether this account may change who can edit. The owner, and only them. */
+    canInvite?: boolean;
     /** The link that gets an invited person into this room. */
     collabInviteUrl?: string | null;
     onpromoted?: (collabId: string, owner: string) => void;
@@ -117,7 +121,7 @@
   let {
     timelineTitle, titleEvent, entries, selectedId, selectedEvent, isEditingTitle,
     timeline, atUri, pdsClean, publishStatus, publishTone = 'ok', syncNote = null, collabError = null, collabNeedsAuth = false, onreauthorize,
-    collabEnabled = false, collabId = null, collaborators = {}, collabInviteUrl = null, onpromoted, oncollaborators, ondismissnote,
+    collabEnabled = false, collabId = null, collaborators = {}, collabOwner = null, canInvite = false, collabInviteUrl = null, onpromoted, oncollaborators, ondismissnote,
     onreviewincoming = null,
     forkCount = 0, settledForkCount = 0, onreviewfork, onforgetsettledforks,
     isFork = false, forkParentTitle = null, onresolvefork,
@@ -708,6 +712,8 @@
       <CollaborationPanel
         {collabId}
         {collaborators}
+        owner={collabOwner}
+        {canInvite}
         inviteUrl={collabInviteUrl}
         onpromoted={(id, owner) => { onpromoted?.(id, owner); }}
         oncollaborators={(next) => { oncollaborators?.(next); }}
