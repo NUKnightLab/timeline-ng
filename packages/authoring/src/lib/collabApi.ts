@@ -73,6 +73,53 @@ async function refuse(response: Response): Promise<never> {
   throw new CollabRequestFailed(await response.text(), response.status);
 }
 
+/** What the room says it stored, in the shape a `blobRef` needs. */
+export interface StoredMedia {
+  cid: string;
+  size: number;
+  mimeType: string;
+}
+
+/**
+ * Put an image in the room rather than in this account's repo.
+ *
+ * Why not the PDS, even for the owner: an uploaded blob no record references
+ * is not readable at all — `getBlob` refuses it until a record commits, which
+ * [A6] established on devnet. So in a shared draft a PDS upload is invisible
+ * to everyone except the browser that made it, which still has the bytes in
+ * `blobCache`. The room is the only place collaborators can all see.
+ *
+ * The CID comes back rather than being computed here. It is the value a PDS
+ * mints for the same bytes, so the `blobRef` written into the draft is already
+ * the one the published record will carry.
+ */
+export async function storeMedia(collabId: string, file: Blob): Promise<StoredMedia> {
+  const token = await mintServiceAuth(COLLAB_DID!, SERVICE_LXM);
+  const response = await fetch(`${httpBase()}/draft/${collabId}/media`, {
+    method: 'POST',
+    headers: { 'Content-Type': file.type || 'application/octet-stream', Authorization: `Bearer ${token}` },
+    body: file,
+  });
+  if (!response.ok) await refuse(response);
+  return (await response.json()) as StoredMedia;
+}
+
+/** Fetch media the room holds — to render it, or to re-upload it at publish. */
+export async function fetchMedia(collabId: string, cid: string): Promise<Blob | null> {
+  const token = await mintServiceAuth(COLLAB_DID!, SERVICE_LXM);
+  const response = await fetch(`${httpBase()}/draft/${collabId}/media/${cid}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (response.status === 404) return null;
+  if (!response.ok) await refuse(response);
+  return await response.blob();
+}
+
+/** The URL the editor can render directly, for media the room holds. */
+export function mediaUrl(collabId: string, cid: string): string {
+  return `${httpBase()}/draft/${collabId}/media/${cid}`;
+}
+
 export interface Capabilities {
   read: boolean;
   write: boolean;

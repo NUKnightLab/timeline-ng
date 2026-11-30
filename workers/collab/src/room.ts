@@ -161,8 +161,9 @@ export class DraftRoom implements DurableObject {
     const url = new URL(request.url);
     if (url.pathname.endsWith('/promote')) return this.#promote(did);
     if (url.pathname.endsWith('/membership')) return this.#describe(did);
+    if (url.pathname.endsWith('/media')) return this.#storeMedia(request, did);
     const media = /\/media\/([a-z2-7]+)$/.exec(url.pathname);
-    if (media) return this.#media(request, did, media[1]);
+    if (media) return this.#serveMedia(did, media[1]);
     if (url.pathname.endsWith('/collaborators')) return this.#manageCollaborators(request, did);
 
     if (request.headers.get('Upgrade') !== 'websocket') {
@@ -305,41 +306,64 @@ export class DraftRoom implements DurableObject {
    * same CID at the PDS, so version history costs one copy and revert is
    * exact rather than hopeful.
    */
-  async #media(request: Request, did: string, cid: string): Promise<Response> {
+  /** Where this room's media lives in the bucket. */
+  #mediaKey(cid: string): string {
+    return `${this.ctx.id.toString()}/${cid}`;
+  }
+
+  /**
+   * Take a collaborator's image and say what it is called.
+   *
+   * **The server names it.** The client could compute the CID — it is a plain
+   * sha-256 — but then two implementations would have to agree forever, and
+   * the day they drifted the owner would publish a record naming bytes nobody
+   * holds. Returning the name removes the question: there is one computation,
+   * and the client is told its answer.
+   *
+   * That name is the CID a PDS mints for the same bytes ([P12]), so the
+   * `blobRef` a collaborator writes into the draft is already the right one.
+   * The owner re-uploads at publish and lands on the identical CID.
+   */
+  async #storeMedia(request: Request, did: string): Promise<Response> {
     const bucket = this.env.MEDIA;
     if (!bucket) return new Response('No media store configured.', { status: 503 });
-    if (!looksLikeBlobCid(cid)) return new Response('Not a blob CID.', { status: 400 });
-
-    const can = capabilitiesFor(await this.#membership(), did);
-    const key = `${this.ctx.id.toString()}/${cid}`;
-
-    if (request.method === 'GET') {
-      if (!can.read) return new Response('Not a collaborator on this draft.', { status: 403 });
-      const object = await bucket.get(key);
-      if (!object) return new Response('No such media.', { status: 404 });
-      return new Response(object.body, {
-        headers: {
-          'Content-Type': object.httpMetadata?.contentType ?? 'application/octet-stream',
-          // Content-addressed, so a given URL can never mean different bytes.
-          'Cache-Control': 'public, max-age=31536000, immutable',
-        },
-      });
+    if (request.method !== 'POST') return new Response('Method not allowed.', { status: 405 });
+    if (!capabilitiesFor(await this.#membership(), did).write) {
+      return new Response('Read-only on this draft.', { status: 403 });
     }
-
-    if (request.method !== 'PUT') return new Response('Method not allowed.', { status: 405 });
-    if (!can.write) return new Response('Read-only on this draft.', { status: 403 });
 
     const bytes = new Uint8Array(await request.arrayBuffer());
     if (bytes.byteLength === 0) return new Response('Empty body.', { status: 400 });
     if (bytes.byteLength > MAX_MEDIA_BYTES) return new Response('Too large.', { status: 413 });
-    if (cidForBytes(bytes) !== cid) {
-      return new Response('These bytes do not hash to that CID.', { status: 400 });
-    }
 
-    await bucket.put(key, bytes, {
-      httpMetadata: { contentType: request.headers.get('Content-Type') ?? 'application/octet-stream' },
+    const contentType = request.headers.get('Content-Type') ?? 'application/octet-stream';
+    const cid = cidForBytes(bytes);
+    await bucket.put(this.#mediaKey(cid), bytes, { httpMetadata: { contentType } });
+    return Response.json({ cid, size: bytes.byteLength, mimeType: contentType }, { status: 201 });
+  }
+
+  /**
+   * Hand back media by CID, to anyone who may read this draft.
+   *
+   * Both halves need it: a collaborator rendering the editor, and the owner
+   * collecting bytes to re-upload at publish.
+   */
+  async #serveMedia(did: string, cid: string): Promise<Response> {
+    const bucket = this.env.MEDIA;
+    if (!bucket) return new Response('No media store configured.', { status: 503 });
+    if (!looksLikeBlobCid(cid)) return new Response('Not a blob CID.', { status: 400 });
+    if (!capabilitiesFor(await this.#membership(), did).read) {
+      return new Response('Not a collaborator on this draft.', { status: 403 });
+    }
+    const object = await bucket.get(this.#mediaKey(cid));
+    if (!object) return new Response('No such media.', { status: 404 });
+    return new Response(object.body, {
+      headers: {
+        'Content-Type': object.httpMetadata?.contentType ?? 'application/octet-stream',
+        // Content-addressed, so a given URL can never mean different bytes.
+        'Cache-Control': 'public, max-age=31536000, immutable',
+      },
     });
-    return Response.json({ cid }, { status: 201 });
   }
 
   /**

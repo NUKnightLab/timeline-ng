@@ -6,7 +6,8 @@
   import MediaPreview from './MediaPreview.svelte';
   import ColorPicker from './ColorPicker.svelte';
   import { untrack } from 'svelte';
-  import { getAuthState, getAvailableCollections, uploadBlob, blobUrl, cacheLocalBlobUrl, extractCid, localOrPdsBlobUrl } from '../lib/atproto.svelte.ts';
+  import { getAuthState, getAvailableCollections, blobUrl, cacheLocalBlobUrl, extractCid } from '../lib/atproto.svelte.ts';
+  import { mediaSrc, uploadMedia } from '../lib/mediaUpload.svelte.ts';
   import RepoBrowser from './RepoBrowser.svelte';
   import { describeMediaInput } from '../lib/mediaInput.js';
   import { HEADLINE_FIELD, BODY_FIELD } from '../lib/doc.svelte.ts';
@@ -38,6 +39,13 @@
      * only, which was the same problem seen from one side.
      */
     documentRevision?: number;
+    /**
+     * The room this draft is shared in, when it is shared.
+     *
+     * Decides where an image is put and where it is read from — see
+     * lib/mediaUpload.svelte.ts.
+     */
+    collabId?: string | null;
   }
 
   interface DateDraft {
@@ -51,7 +59,7 @@
 
   let {
     event, isTitle = false, index, takenIds = [], onchange, ondelete,
-    headlineFragment = null, bodyFragment = null, documentRevision = 0,
+    headlineFragment = null, bodyFragment = null, documentRevision = 0, collabId = null,
   }: Props = $props();
   // Snapshot the event prop — this component is keyed on selectedId and recreated
   // when the selection changes, so $state fields take the initial value. The one
@@ -130,7 +138,10 @@
   });
   let body       = $state(ev.text?.text ?? '');
   let mediaBlobRef = $state<ATProtoBlobRef | undefined>(ev.media?.blobRef);
-  let mediaUrl     = $state(ev.media?.blobRef ? localOrPdsBlobUrl(extractCid(ev.media.blobRef.ref)) : (ev.media?.url ?? ''));
+  // `untrack`: an initial value, deliberately read once. The editor remounts
+  // per slide and `resyncFrom` sets this again whenever the document moves, so
+  // there is nothing here for reactivity to do.
+  let mediaUrl     = $state(ev.media?.blobRef ? untrack(() => mediaSrc(extractCid(ev.media!.blobRef!.ref), collabId)) : (ev.media?.url ?? ''));
   let mediaCaption = $state(ev.media?.caption ?? '');
   let mediaCredit  = $state(ev.media?.credit ?? '');
   let mediaAlt     = $state(ev.media?.alt ?? '');
@@ -203,7 +214,7 @@
   const bgColorValid = $derived(!bgColor.trim() || CSS.supports('color', bgColor.trim()));
 
   let bgBlobRef         = $state<ATProtoBlobRef | undefined>(ev.background?.blobRef);
-  let bgImageUrl        = $state(ev.background?.blobRef ? localOrPdsBlobUrl(extractCid(ev.background.blobRef.ref)) : (ev.background?.url ?? ''));
+  let bgImageUrl        = $state(ev.background?.blobRef ? untrack(() => mediaSrc(extractCid(ev.background!.blobRef!.ref), collabId)) : (ev.background?.url ?? ''));
   let bgImageIsUploaded = $state(!!ev.background?.blobRef);
   let bgUploadStatus    = $state<'idle' | 'uploading' | 'error'>('idle');
   let bgUploadError     = $state('');
@@ -315,7 +326,7 @@
     uploadStatus = 'uploading';
     uploadError = '';
     try {
-      const ref = await uploadBlob(file);
+      const ref = await uploadMedia(file, collabId);
       mediaBlobRef = ref;
       // Use a local object URL for preview — getBlob won't serve the blob until it's
       // committed to a record. stripBlobUrls removes this URL before saving, and the
@@ -414,7 +425,7 @@
     bgUploadStatus = 'uploading';
     bgUploadError = '';
     try {
-      const ref = await uploadBlob(file);
+      const ref = await uploadMedia(file, collabId);
       bgBlobRef = ref;
       bgImageUrl = URL.createObjectURL(file);
       cacheLocalBlobUrl(extractCid(ref.ref), bgImageUrl);
@@ -501,7 +512,7 @@
     body     = next.text?.text ?? '';
 
     mediaBlobRef = next.media?.blobRef;
-    mediaUrl     = next.media?.blobRef ? localOrPdsBlobUrl(extractCid(next.media.blobRef.ref)) : (next.media?.url ?? '');
+    mediaUrl     = next.media?.blobRef ? mediaSrc(extractCid(next.media.blobRef.ref), collabId) : (next.media?.url ?? '');
     mediaCaption = next.media?.caption ?? '';
     mediaCredit  = next.media?.credit ?? '';
     mediaAlt     = next.media?.alt ?? '';
@@ -510,7 +521,7 @@
 
     bgColor           = next.background?.color ?? '';
     bgBlobRef         = next.background?.blobRef;
-    bgImageUrl        = next.background?.blobRef ? localOrPdsBlobUrl(extractCid(next.background.blobRef.ref)) : (next.background?.url ?? '');
+    bgImageUrl        = next.background?.blobRef ? mediaSrc(extractCid(next.background.blobRef.ref), collabId) : (next.background?.url ?? '');
     bgImageIsUploaded = !!next.background?.blobRef;
 
     group        = next.group ?? '';

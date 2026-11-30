@@ -926,6 +926,7 @@
             {headlineFragment}
             {bodyFragment}
             {documentRevision}
+            {collabId}
           />
         {/key}
       {:else if isTimelineEmpty}
