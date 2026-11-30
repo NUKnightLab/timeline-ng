@@ -174,10 +174,6 @@
         Invite
       </button>
     </div>
-    <p class="collab__intro collab__intro--quiet">
-      They need an account of their own; invitations do not create one.
-    </p>
-
     {#if inviteUrl}
       <!--
         Inviting someone grants them access; it does not tell them. There is no
@@ -294,12 +290,17 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.4rem;
+    /* Separate axes: the label sits on its own row, so one `gap` would set
+       the distance to its own field by the same number that separates the
+       controls beside each other. */
+    column-gap: 0.4rem;
+    row-gap: 0.15rem;
   }
 
   .collab__label {
     flex-basis: 100%;
     font-size: 0.65rem;
+    line-height: 1.2;
     text-transform: uppercase;
     letter-spacing: 0.05em;
     color: #6b7280;
