@@ -17,11 +17,13 @@
     collabId: string | null;
     /** Who may edit, by DID. Empty is normal — a promoted timeline need have nobody. */
     collaborators: Record<string, Role>;
+    /** The link that gets an invited person into this room, once promoted. */
+    inviteUrl?: string | null;
     onpromoted: (collabId: string, owner: string) => void;
     oncollaborators: (collaborators: Record<string, Role>) => void;
   }
 
-  let { collabId, collaborators, onpromoted, oncollaborators }: Props = $props();
+  let { collabId, collaborators, inviteUrl = null, onpromoted, oncollaborators }: Props = $props();
 
   const auth = $derived(getAuthState());
   const signedIn = $derived(auth.status === 'signed-in');
@@ -49,6 +51,18 @@
   let busy = $state(false);
   let error = $state<string | null>(null);
   let handle = $state('');
+  let copied = $state(false);
+
+  async function copyInvite() {
+    if (!inviteUrl) return;
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      copied = true;
+      setTimeout(() => (copied = false), 1500);
+    } catch {
+      error = 'Could not copy the link — select it and copy by hand.';
+    }
+  }
   let role = $state<Role>('write');
 
   async function run(work: () => Promise<void>) {
@@ -153,6 +167,22 @@
     <p class="collab__intro collab__intro--quiet">
       They need an account of their own; invitations do not create one.
     </p>
+
+    {#if inviteUrl}
+      <!--
+        Inviting someone grants them access; it does not tell them. There is no
+        notification channel here by design (coauthoring.md §6.3), so the link
+        is the message, and the author sends it however they already talk to
+        the person.
+      -->
+      <div class="collab__invite">
+        <label class="collab__label" for="collab-link">Send them this link</label>
+        <input id="collab-link" class="collab__input" readonly value={inviteUrl} />
+        <button class="button button-secondary" onclick={copyInvite}>
+          {copied ? 'Copied' : 'Copy'}
+        </button>
+      </div>
+    {/if}
   {/if}
 
   {#if error}

@@ -6,6 +6,7 @@
   import { initAuth, signIn } from './lib/atproto.svelte.ts';
   import { generatePoster } from './lib/poster.ts';
   import { collabRoom, attachCollab, forgetCollabRoom, CollabUnavailable, type CollabSession } from './lib/collabSession.ts';
+  import { collabAvailable } from './lib/collabApi.ts';
   import { listDrafts, newDocId, noteDraft, forgetDraft, forgetDraftWithForks, persistDoc, readDraftTimeline,
     removeDraftEntries, restoreDraftEntries, commitDraftDeletions, sweepPendingDeletions } from './lib/localStore.ts';
   import type { DraftSummary } from './lib/localStore.ts';
@@ -61,6 +62,21 @@
   let collabError = $state<string | null>(null);
   /** Set when the only thing wrong is a session that predates the rpc: scope. */
   let collabNeedsAuth = $state(false);
+  /** This timeline's room, once promoted, and who may edit it. */
+  let collabId = $state<string | null>(null);
+  let collaborators = $state<Record<string, 'write' | 'read'>>({});
+
+  /**
+   * The link that gets an invited person into this room.
+   *
+   * The same `?collab=` the dev harness used, now doing the job it was always
+   * going to do: inviting someone grants access without telling them, and
+   * there is no notification channel by design (coauthoring.md §6.3), so the
+   * author sends this however they already talk to the person.
+   */
+  const collabInviteUrl = $derived(
+    collabId ? `${window.location.origin}${window.location.pathname}?collab=${collabId}` : null,
+  );
 
   /** Set when the browser will not store drafts locally — see persistDoc. */
   let persistWarning = $state<string | null>(null);
@@ -340,8 +356,31 @@
     await attach(id);
 
     selectedId = tldoc.titleEvent ? 'title' : (tldoc.entries[0]?.key ?? null);
-    forkOf = listDrafts().find((d) => d.id === id)?.forkedFrom ?? null;
+    const summary = listDrafts().find((d) => d.id === id);
+    forkOf = summary?.forkedFrom ?? null;
     view = 'editor';
+
+    /*
+     * Rejoin a room this draft was already promoted into.
+     *
+     * Attaching the stored document is right here and would be wrong for a
+     * browser arriving on an invite link ([P13]): this draft and the room
+     * share a history, so Yjs merges them, where two documents built
+     * independently from the same published record hold the same slides under
+     * different internal keys and would merge to every slide twice.
+     */
+    collabId = summary?.collabId ?? null;
+    collaborators = {};
+    collabError = null;
+    collabNeedsAuth = false;
+    if (collabId) {
+      void attachCollab(tldoc.doc, collabId)
+        .then((session) => (collab = session))
+        .catch((cause) => {
+          collabError = cause instanceof Error ? cause.message : String(cause);
+          collabNeedsAuth = cause instanceof CollabUnavailable && cause.needsAuthorization;
+        });
+    }
 
     // A fork says what it is in a line that stays, not a dismissible note:
     // publishing is disabled here and will never be enabled, so the
@@ -937,6 +976,8 @@
     forgetCollabRoom();
     collabError = null;
     collabNeedsAuth = false;
+    collabId = null;
+    collaborators = {};
     view = 'home';
   }
 
@@ -952,6 +993,31 @@
     const auth = getAuthState();
     if (auth.status !== 'signed-in') return;
     await signIn(auth.handle, 'editor');
+  }
+
+  /**
+   * Finish promoting: remember the room, and join it with the work already here.
+   *
+   * The promoter attaches its *existing* document rather than an empty one.
+   * That is not a contradiction of [P13] — that rule is for a browser joining
+   * a draft the server already holds, where loading both sides yields every
+   * slide twice. Here the room is empty and this browser is the only copy, so
+   * attaching is how the content gets there at all.
+   */
+  async function handlePromoted(id: string, owner: string) {
+    collabId = id;
+    collaborators = {};
+    if (docId) noteDraft({ id: docId, title: timelineTitle, collabId: id, atUri: atUri ?? undefined, clean: pdsClean });
+    drafts = listDrafts();
+    try {
+      collab = await attachCollab(tldoc.doc, id);
+      collabError = null;
+      collabNeedsAuth = false;
+    } catch (cause) {
+      collabError = cause instanceof Error ? cause.message : String(cause);
+      collabNeedsAuth = cause instanceof CollabUnavailable && cause.needsAuthorization;
+    }
+    void owner;
   }
 
   async function handleSignOut() {
@@ -1341,6 +1407,12 @@
     {collabError}
     {collabNeedsAuth}
     onreauthorize={handleReauthorize}
+    collabEnabled={collabAvailable()}
+    {collabId}
+    {collaborators}
+    {collabInviteUrl}
+    onpromoted={handlePromoted}
+    oncollaborators={(next) => (collaborators = next)}
     {timelineTitle}
     {titleEvent}
     entries={tldoc.entries}

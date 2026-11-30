@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { TLEvent, TLTimeline, TLSettings } from '@knight-lab/timeline-ng-core';
+  import CollaborationPanel from './CollaborationPanel.svelte';
   import type * as Y from 'yjs';
   import type { SlideEntry } from '../lib/doc.ts';
   import { fly } from 'svelte/transition';
@@ -47,6 +48,21 @@
     /** True when authorizing again would fix it, which turns the note into an offer. */
     collabNeedsAuth?: boolean;
     onreauthorize?: () => void;
+    /**
+     * Whether this build can reach a collaboration server at all.
+     *
+     * False in every build without VITE_COLLAB_URL, which is all of them so
+     * far — and the control is absent rather than disabled, because a button
+     * that can never work is worse than no button.
+     */
+    collabEnabled?: boolean;
+    /** Set once this timeline has been promoted — docs/phase2-plan.md [P3]. */
+    collabId?: string | null;
+    collaborators?: Record<string, 'write' | 'read'>;
+    /** The link that gets an invited person into this room. */
+    collabInviteUrl?: string | null;
+    onpromoted?: (collabId: string, owner: string) => void;
+    oncollaborators?: (collaborators: Record<string, 'write' | 'read'>) => void;
     ondismissnote?: () => void;
     /**
      * Offered beside the note when a merge or fast-forward brought something
@@ -100,7 +116,8 @@
 
   let {
     timelineTitle, titleEvent, entries, selectedId, selectedEvent, isEditingTitle,
-    timeline, atUri, pdsClean, publishStatus, publishTone = 'ok', syncNote = null, collabError = null, collabNeedsAuth = false, onreauthorize, ondismissnote,
+    timeline, atUri, pdsClean, publishStatus, publishTone = 'ok', syncNote = null, collabError = null, collabNeedsAuth = false, onreauthorize,
+    collabEnabled = false, collabId = null, collaborators = {}, collabInviteUrl = null, onpromoted, oncollaborators, ondismissnote,
     onreviewincoming = null,
     forkCount = 0, settledForkCount = 0, onreviewfork, onforgetsettledforks,
     isFork = false, forkParentTitle = null, onresolvefork,
@@ -261,6 +278,7 @@
     return () => window.removeEventListener('keydown', handler);
   });
   let showShare = $state(false);
+  let showCollab = $state(false);
   let warnBack = $state(false);
   let copiedEmbed = $state<'uri' | 'iframe' | 'aturi' | null>(null);
   let editingTitle = $state(false);
@@ -562,7 +580,19 @@
           {atUri ? 'Publish changes' : 'Publish'}
         </button>
       {/if}
-      <button class="button button-complement btn-share" onclick={() => { showPreview = false; showShare = !showShare; }}
+      <!--
+        Separate from Share, which is about links to the *published* timeline.
+        This one is about who may edit the draft — different audience, different
+        lifetime, and conflating them is how "share" comes to mean two things.
+      -->
+      {#if collabEnabled}
+      <button class="button button-complement btn-collab"
+        onclick={() => { showPreview = false; showShare = false; showCollab = !showCollab; }}
+        aria-pressed={showCollab}>
+        Collaborate<span class="btn-share__arrow" aria-hidden="true"> ▾</span>
+      </button>
+      {/if}
+      <button class="button button-complement btn-share" onclick={() => { showPreview = false; showCollab = false; showShare = !showShare; }}
         aria-pressed={showShare}
         disabled={entries.length === 0 && !titleEvent}>
         Share<span class="btn-share__arrow" aria-hidden="true"> ▾</span>
@@ -673,6 +703,18 @@
   {/if}
 
   <!-- ── Publish drawer ──────────────────────────────────────────────────────── -->
+  {#if showCollab && collabEnabled}
+    <div class="share-panel">
+      <CollaborationPanel
+        {collabId}
+        {collaborators}
+        inviteUrl={collabInviteUrl}
+        onpromoted={(id, owner) => { onpromoted?.(id, owner); }}
+        oncollaborators={(next) => { oncollaborators?.(next); }}
+      />
+    </div>
+  {/if}
+
   {#if showShare}
     <div class="share-panel">
 
