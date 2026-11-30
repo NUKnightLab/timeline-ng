@@ -142,9 +142,12 @@
   {:else}
     <h3 class="collab__heading">Who can edit this</h3>
     {#if Object.keys(collaborators).length === 0}
-      <p class="collab__intro collab__intro--quiet">
-        Nobody yet. This draft is shared, but only you can open it.
-      </p>
+      <!--
+        Answers the heading and nothing else. The previous line said the draft
+        was "shared, but only you can open it", which contradicts itself and
+        describes the plumbing rather than the question the author asked.
+      -->
+      <p class="collab__intro collab__intro--quiet">Nobody yet. Invite someone below.</p>
     {:else}
       <ul class="collab__list">
         {#each Object.entries(collaborators) as [did, theirRole] (did)}
