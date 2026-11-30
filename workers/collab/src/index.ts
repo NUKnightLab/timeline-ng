@@ -17,6 +17,13 @@ export { DraftRoom } from './room.ts';
 
 export interface Env extends ResolveEnv {
   DRAFT: DurableObjectNamespace;
+  /**
+   * Origins allowed to make ordinary requests, comma-separated.
+   *
+   * Only the HTTP half needs this — a WebSocket handshake is not subject to
+   * CORS, which is why Stage 1 never met it and promotion did immediately.
+   */
+  ALLOWED_ORIGINS?: string;
   /** Our own DID. A token minted for anyone else is refused. */
   SERVICE_DID: string;
   /** The single `lxm` we accept — [P27]. */
@@ -31,8 +38,44 @@ function protocols(request: Request): string[] {
     .filter(Boolean);
 }
 
+/**
+ * The service auth token, however this request carried it.
+ *
+ * A browser cannot set headers on a WebSocket, so the socket smuggles the
+ * token through the subprotocol. An ordinary request has no such constraint
+ * and uses `Authorization`, which is what it is for — borrowing the socket's
+ * trick there would be a header that means nothing to anyone reading it.
+ */
+function presentedToken(request: Request): string | null {
+  const bearer = request.headers.get('Authorization');
+  if (bearer?.startsWith('Bearer ')) return bearer.slice('Bearer '.length).trim() || null;
+  const [marker, token] = protocols(request);
+  return marker === AUTH_PROTOCOL && token ? token : null;
+}
+
+/** Which origins may call the ordinary endpoints. */
+function corsHeaders(request: Request, env: Env): Record<string, string> {
+  const origin = request.headers.get('Origin');
+  const allowed = (env.ALLOWED_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  if (!origin || !allowed.includes(origin)) return {};
+  return {
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Max-Age': '600',
+    Vary: 'Origin',
+  };
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    const cors = corsHeaders(request, env);
+    // Answered before anything else, and deliberately without authentication:
+    // a preflight carries no credentials by definition, so demanding one is
+    // how a working request becomes "NetworkError" with nothing in the log
+    // but a 401 nobody asked for.
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+
     const url = new URL(request.url);
     // `/draft/<id>` upgrades to a socket; `/draft/<id>/promote` and
     // `/draft/<id>/collaborators` are ordinary requests the room answers.
@@ -43,18 +86,16 @@ export default {
       return new Response('Expected a WebSocket upgrade.', { status: 426 });
     }
 
-    const [marker, token] = protocols(request);
-    if (marker !== AUTH_PROTOCOL || !token) {
-      return new Response('Authentication required.', { status: 401 });
-    }
+    const token = presentedToken(request);
+    if (!token) return new Response('Authentication required.', { status: 401, headers: cors });
 
     // Read the issuer before verifying anything, purely to know whose document
     // to fetch. Nothing is trusted until the signature checks out against it.
     const unverifiedIssuer = readIssuer(token);
-    if (!unverifiedIssuer) return new Response('Malformed token.', { status: 401 });
+    if (!unverifiedIssuer) return new Response('Malformed token.', { status: 401, headers: cors });
 
     const didDocument = await resolveDid(unverifiedIssuer, env);
-    if (!didDocument) return new Response('Could not resolve the issuer.', { status: 401 });
+    if (!didDocument) return new Response('Could not resolve the issuer.', { status: 401, headers: cors });
 
     const result = verifyServiceAuth({
       token,
@@ -67,7 +108,7 @@ export default {
       // The reason is safe to return: everything in it is about the token the
       // caller just presented, and a client that cannot tell "expired" from
       // "wrong audience" cannot do the right thing about either.
-      return new Response(result.reason, { status: 401 });
+      return new Response(result.reason, { status: 401, headers: cors });
     }
 
     // idFromName, not newUniqueId: the same draft id must reach the same
@@ -76,7 +117,11 @@ export default {
     const forwarded = new Request(request);
     forwarded.headers.set(DID_HEADER, result.did);
     forwarded.headers.set(EXPIRY_HEADER, String(result.claims.exp));
-    return env.DRAFT.get(id).fetch(forwarded);
+    const response = await env.DRAFT.get(id).fetch(forwarded);
+    if (!Object.keys(cors).length || response.status === 101) return response;
+    const withCors = new Response(response.body, response);
+    for (const [k, v] of Object.entries(cors)) withCors.headers.set(k, v);
+    return withCors;
   },
 };
 

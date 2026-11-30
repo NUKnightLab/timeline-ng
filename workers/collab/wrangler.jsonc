@@ -20,7 +20,10 @@
     "SERVICE_LXM": "com.knightlab.drafts.connect",
     // Local dev default: the devnet PLC. Production resolves against the real
     // directory, so this is overridden per environment when one exists.
-    "PLC_URL": "http://localhost:2582"
+    "PLC_URL": "http://localhost:2582",
+    // The dev authoring app. Only the HTTP endpoints need this; the socket
+    // handshake is not subject to CORS.
+    "ALLOWED_ORIGINS": "http://127.0.0.1:5173,http://localhost:5173"
   },
   "durable_objects": {
     "bindings": [

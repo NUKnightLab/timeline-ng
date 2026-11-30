@@ -191,26 +191,36 @@
 </section>
 
 <style>
+  /*
+   * This panel is drawn inside `.share-panel`, which is `#1a1c1e`. It was
+   * first written against a light ground and was unreadable there — dark grey
+   * body copy and a near-black error line on near-black. The palette below is
+   * the drawer's own, taken from the share sections beside it.
+   */
   .collab {
     display: flex;
     flex-direction: column;
     gap: 0.6rem;
-    padding: 0.9rem 1.25rem;
   }
 
   .collab__heading {
     margin: 0;
-    font-size: 1rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: #e5e7eb;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
   }
 
   .collab__intro {
     margin: 0;
-    font-size: 0.85rem;
-    line-height: 1.45;
+    font-size: 0.8rem;
+    line-height: 1.5;
+    color: #d1d5db;
   }
 
   .collab__intro--quiet {
-    color: #5a6670;
+    color: #9ca3af;
   }
 
   .collab__list {
@@ -219,36 +229,44 @@
     list-style: none;
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
+    gap: 0.3rem;
   }
 
   .collab__row {
     display: flex;
     align-items: baseline;
     gap: 0.6rem;
-    font-size: 0.82rem;
+    font-size: 0.78rem;
+    color: #d1d5db;
   }
 
   .collab__did {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    color: #a3e635;
   }
 
   .collab__role {
     margin-left: auto;
-    color: #5a6670;
+    color: #9ca3af;
     white-space: nowrap;
   }
 
   .collab__remove {
-    padding: 0.1rem 0.45rem;
-    background: #fff;
-    border: 1px solid #d0d7dd;
-    border-radius: 4px;
-    font: inherit;
+    background: transparent;
+    border: 1px solid #444;
+    color: #888;
+    padding: 0.15rem 0.5rem;
+    font-size: 0.72rem;
+    font-family: inherit;
     cursor: pointer;
+    border-radius: 2px;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
+
+  .collab__remove:hover:not(:disabled) { color: #ddd; border-color: #666; }
 
   .collab__invite {
     display: flex;
@@ -259,28 +277,34 @@
 
   .collab__label {
     flex-basis: 100%;
-    font-size: 0.8rem;
-    color: #5a6670;
+    font-size: 0.65rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #6b7280;
   }
 
-  .collab__input {
-    flex: 1 1 12rem;
-    padding: 0.3rem 0.5rem;
-    border: 1px solid #d0d7dd;
-    border-radius: 4px;
-    font: inherit;
-  }
-
+  .collab__input,
   .collab__select {
-    padding: 0.3rem 0.4rem;
-    border: 1px solid #d0d7dd;
-    border-radius: 4px;
-    font: inherit;
+    background: #111;
+    border: 1px solid #333;
+    color: #e5e7eb;
+    padding: 0.25rem 0.45rem;
+    font-size: 0.75rem;
+    font-family: inherit;
+    border-radius: 2px;
   }
 
+  .collab__input { flex: 1 1 12rem; min-width: 0; }
+
+  .collab__input::placeholder { color: #6b7280; }
+
+  /*
+   * Not the app's accent: on #1a1c1e that orange is the same note as the
+   * primary button beside it, so an error read as another thing to press.
+   */
   .collab__error {
     margin: 0;
-    font-size: 0.82rem;
-    color: #611a15;
+    font-size: 0.78rem;
+    color: #fca5a5;
   }
 </style>

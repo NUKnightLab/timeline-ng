@@ -1119,11 +1119,19 @@
   .btn-publish:hover:not(:disabled) { background: #1f9040; }
   .btn-publish:disabled { opacity: 0.35; cursor: default; }
 
-  .btn-share {
+  /*
+   * Both subnav drawers, one rule. Orangeline styles every <button> with its
+   * own padding and font-size, so a control without an explicit size here does
+   * not inherit its neighbours' — it inherits Orangeline's, and stands a head
+   * taller than everything beside it.
+   */
+  .btn-share,
+  .btn-collab {
     padding: 0.25rem 0.75rem;
     font-size: 0.8rem;
   }
-  .btn-share[aria-pressed="true"] { filter: brightness(0.85); }
+  .btn-share[aria-pressed="true"],
+  .btn-collab[aria-pressed="true"] { filter: brightness(0.85); }
 
   .publish-status {
     font-size: 0.78rem;

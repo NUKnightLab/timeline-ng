@@ -47,8 +47,15 @@ function httpBase(): string {
 }
 
 /**
- * Service auth travels as a subprotocol on the socket, which an ordinary
- * request cannot do — so here it is a header. Same token, same check.
+ * Service auth travels as a subprotocol on the socket, because a browser
+ * cannot set headers there. An ordinary request has no such constraint and
+ * uses `Authorization`, which is what it is for.
+ *
+ * Both of these are cross-origin — the app and the collaboration server are
+ * different hosts — so the browser preflights them. That is invisible until
+ * it is not: the socket handshake is exempt from CORS, so Stage 1 worked
+ * perfectly and the first ordinary request failed as "NetworkError" with a
+ * 401 in the worker's log from a preflight that carried no credentials.
  */
 async function authorized(path: string, body: unknown): Promise<Response> {
   const token = await mintServiceAuth(COLLAB_DID!, SERVICE_LXM);
@@ -56,7 +63,7 @@ async function authorized(path: string, body: unknown): Promise<Response> {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Sec-WebSocket-Protocol': `atproto-service-auth, ${token}`,
+      Authorization: `Bearer ${token}`,
     },
     body: JSON.stringify(body),
   });
