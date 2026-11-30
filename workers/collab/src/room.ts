@@ -317,13 +317,26 @@ export class DraftRoom implements DurableObject {
     }
     await this.ctx.storage.put(MEMBERSHIP_KEY, next);
 
-    // Someone whose access just changed should not keep the socket they opened
-    // under the old answer — [P5] applied to authorization rather than to
-    // identity. Tags make their sockets findable without walking all of them.
-    if (!capabilitiesFor(next, body.did).read) {
-      for (const socket of this.ctx.getWebSockets(body.did)) {
+    /*
+     * Someone whose access just changed must not keep the socket they opened
+     * under the old answer — [P5] applied to authorization rather than to
+     * identity. Tags make their sockets findable without walking all of them.
+     *
+     * Both halves matter. Losing read closes the socket; being *downgraded*
+     * from edit to read does not, and the capabilities were decided once at
+     * connect and stored on the socket, so without rewriting them a demoted
+     * collaborator keeps writing until they happen to reconnect. That is the
+     * kind of gap that never shows up in testing, because the obvious thing
+     * to try is removing someone.
+     */
+    const after = capabilitiesFor(next, body.did);
+    for (const socket of this.ctx.getWebSockets(body.did)) {
+      if (!after.read) {
         socket.close(4403, 'no longer a collaborator on this draft');
+        continue;
       }
+      const attachment = (socket.deserializeAttachment() ?? {}) as Record<string, unknown>;
+      socket.serializeAttachment({ ...attachment, can: after });
     }
     return Response.json({ collaborators: next.collaborators });
   }

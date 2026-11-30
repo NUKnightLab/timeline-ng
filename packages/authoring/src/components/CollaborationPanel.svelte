@@ -120,6 +120,19 @@
       handle = '';
     });
 
+  /**
+   * Change what somebody may do, from the row itself.
+   *
+   * The same call as an invitation — the server overwrites the entry — so the
+   * only thing this adds is saying so on screen. Without it the mechanic
+   * exists and is invisible: the owner would have to invite the person again
+   * with the other setting and hope that is what it does.
+   */
+  const setRole = (did: string, next: Role) =>
+    run(async () => {
+      oncollaborators(await setCollaborator(collabId!, did, next));
+    });
+
   const remove = (did: string) =>
     run(async () => {
       oncollaborators(await removeCollaborator(collabId!, did));
@@ -167,9 +180,20 @@
       {#each Object.entries(collaborators) as [did, theirRole] (did)}
         <li class="collab__row">
           <span class="collab__did" title={did}>{shown(did)}</span>
-          <span class="collab__role">{theirRole === 'write' ? 'Can edit' : 'Can read'}</span>
           {#if canInvite}
+            <select
+              class="collab__select collab__select--row"
+              value={theirRole}
+              disabled={busy}
+              aria-label={`What ${shown(did)} can do`}
+              onchange={(e) => setRole(did, (e.currentTarget as HTMLSelectElement).value as Role)}
+            >
+              <option value="write">Can edit</option>
+              <option value="read">Can read</option>
+            </select>
             <button class="collab__remove" onclick={() => remove(did)} disabled={busy}>Remove</button>
+          {:else}
+            <span class="collab__role">{theirRole === 'write' ? 'Can edit' : 'Can read'}</span>
           {/if}
         </li>
       {/each}
@@ -287,6 +311,13 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     color: #a3e635;
+  }
+
+  /* Both sit where the role belongs, whether it is a label or a control. */
+  .collab__select--row {
+    margin-left: auto;
+    font-size: 0.72rem;
+    padding: 0.1rem 0.3rem;
   }
 
   .collab__role {
