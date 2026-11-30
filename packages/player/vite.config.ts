@@ -38,7 +38,7 @@ export default defineConfig({
       cssFileName: 'styles',
     },
     rollupOptions: {
-      external: ['svelte', 'svelte/internal', '@knight-lab/timeline-ng-core', 'dompurify'],
+      external: [/^svelte(?:\/|$)/, '@knight-lab/timeline-ng-core', 'dompurify'],
     },
     cssCodeSplit: false,
   },
