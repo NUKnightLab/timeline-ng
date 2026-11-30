@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **The published package no longer bundles Svelte's runtime.** The build
+  externalized `svelte` and `svelte/internal` but not `svelte/internal/client`,
+  so a copy of the runtime ended up in `dist/`, and mounting `SlidePlayer` from
+  npm threw `effect_orphan` (#9). All `svelte` subpaths are external now.
 - **A media caption and credit are legible on a slide with an image
   background.** An image background flips the slide to the light-text palette,
   which takes the caption and credit to `#cccccc` — the same value as the
