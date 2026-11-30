@@ -12,7 +12,7 @@
    * account, so signing in as the wrong one gets a refusal that otherwise
    * reads as "the link is broken".
    */
-  import AuthButton from './AuthButton.svelte';
+  import { signIn } from '../lib/atproto.svelte.ts';
 
   interface Props {
     /** Why joining failed, when the reason is worth repeating here. */
@@ -20,6 +20,28 @@
   }
 
   let { reason = null }: Props = $props();
+
+  let handle = $state('');
+  let submitting = $state(false);
+
+  /**
+   * The form is here rather than behind the account button.
+   *
+   * On every other screen signing in is something you may want; on this one it
+   * is the only thing to do, and putting the single next step behind a click
+   * that looks like a menu makes people hunt for it. `restoreView` is 'editor'
+   * because the room survives the redirect and reopens there.
+   */
+  async function submit(event: SubmitEvent) {
+    event.preventDefault();
+    if (!handle.trim() || submitting) return;
+    submitting = true;
+    try {
+      await signIn(handle.trim(), 'editor');
+    } finally {
+      submitting = false;
+    }
+  }
 </script>
 
 <main class="invite">
@@ -32,9 +54,22 @@
       invited — another will be turned away.
     </p>
 
-    <div class="invite__action">
-      <AuthButton restoreView="editor" />
-    </div>
+    <form class="invite__form" onsubmit={submit}>
+      <label class="invite__label" for="invite-handle">Your handle</label>
+      <div class="invite__row">
+        <input
+          id="invite-handle"
+          class="invite__input"
+          bind:value={handle}
+          placeholder="you.bsky.social"
+          autocomplete="username"
+          disabled={submitting}
+        />
+        <button class="button button-primary" type="submit" disabled={submitting || !handle.trim()}>
+          {submitting ? 'Signing in…' : 'Sign in'}
+        </button>
+      </div>
+    </form>
 
     <p class="invite__quiet">
       Don't have an account? You'll need one of your own first; an invitation
@@ -80,9 +115,30 @@
     color: #5a6670;
   }
 
-  /* The button sets its own size; this only stops it stretching full width. */
-  .invite__action {
+  .invite__form {
     display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+  }
+
+  .invite__label {
+    font-size: 0.8rem;
+    color: #5a6670;
+  }
+
+  .invite__row {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+  }
+
+  .invite__input {
+    flex: 1 1 16rem;
+    min-width: 0;
+    padding: 0.4rem 0.55rem;
+    border: 1px solid #d0d7dd;
+    border-radius: 4px;
+    font: inherit;
   }
 
   .invite__reason {

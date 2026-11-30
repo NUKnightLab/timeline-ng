@@ -170,6 +170,26 @@ export class DraftRoom implements DurableObject {
     // message: they were decided once, and an attachment survives hibernation.
     server.serializeAttachment({ did, expiry, can });
 
+    /*
+     * Ask the client what it has.
+     *
+     * The sync protocol is symmetric and both halves are needed. Answering the
+     * client's step 1 moves what the room holds *to* the client; this is the
+     * other direction, and without it a client that arrives with a document
+     * already in hand is never asked for it. Content then only ever flows out
+     * of the room, so promoting a finished timeline produces an empty room and
+     * an author watching their work fail to arrive.
+     *
+     * Easy to miss in a test where both sides start empty and type afterwards:
+     * every edit is an update, updates flow fine, and the gap only shows for a
+     * client whose content predates the connection.
+     */
+    const doc = await this.#doc();
+    const greeting = encoding.createEncoder();
+    encoding.writeVarUint(greeting, MESSAGE_SYNC);
+    syncProtocol.writeSyncStep1(greeting, doc);
+    server.send(encoding.toUint8Array(greeting));
+
     // Echoing the subprotocol is not optional: a browser that offered one and
     // is answered without it fails the connection.
     return new Response(null, {
