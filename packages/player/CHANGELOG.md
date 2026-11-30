@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-30
+
 ### Fixed
 
 - **The published package no longer bundles Svelte's runtime.** The build
@@ -569,7 +571,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 Initial public release. Earlier history predates this changelog; see
 `git log` for detail.
 
-[Unreleased]: https://github.com/NUKnightLab/timeline-ng/compare/player-v0.5.1...HEAD
+[Unreleased]: https://github.com/NUKnightLab/timeline-ng/compare/player-v0.6.0...HEAD
+[0.6.0]: https://github.com/NUKnightLab/timeline-ng/compare/player-v0.5.1...player-v0.6.0
 [0.5.1]: https://github.com/NUKnightLab/timeline-ng/compare/player-v0.5.0...player-v0.5.1
 [0.5.0]: https://github.com/NUKnightLab/timeline-ng/compare/v0.4.0...player-v0.5.0
 [0.4.0]: https://github.com/NUKnightLab/timeline-ng/compare/v0.3.0...v0.4.0
