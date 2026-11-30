@@ -447,6 +447,22 @@ authorization, which is convenient — the mutation sites are already tagged. Th
 down: the owner is distinguished by what they own, and their bookkeeping travels with the document
 without becoming shared property.
 
+**[P28] is enforced on the client only, and that is a known limit.** *(Added 2026-11-30, after it
+happened.)* A collaborator published a shared timeline, which wrote a record into *their* repo and
+stamped its URI into the shared `meta` — so the owner's own draft reported that it belonged to
+another account. Publishing is now withdrawn from a collaborator, and `TimelineDoc.ownsRecord` gates
+the four owner-only writers so hiding the button is not the only thing standing in the way.
+
+The server does not check this. It would have to decode each Yjs update to see which keys it
+touches, which is real work for a threat that is a modified client rather than a mistake. Worth
+revisiting if the draft store ever holds anything whose integrity is not already the owner's
+problem — and worth knowing rather than assuming in the meantime.
+
+**No repair path for a draft that already points at the wrong record.** *(Settled 2026-11-30.)* The
+damage is three keys in `meta`, and undoing it is a line of code; exposing it is a screen explaining
+a state that should no longer occur. A draft caught by this is abandoned or republished as a new
+timeline.
+
 **[P9] Two permission levels, read/write and read-only** (Longform's model, §2), both of them levels
 *for collaborators*; the owner is not a third ([P22]). Not three, not
 per-slide. The public draft link is **not** in Phase 2 — it is a separate consent decision and it is
