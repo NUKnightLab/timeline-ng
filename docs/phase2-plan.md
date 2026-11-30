@@ -386,10 +386,30 @@ of promotion for the same reason.
 is defensible in a design doc and indefensible in a screenshot. One sentence at the moment of
 invite, naming what moves and what does not.
 
-**[P8] Sync-conflicts [P13] is implemented as a refusal, not a merge.** A browser that holds a local draft of a
-timeline that has since been promoted does **not** attach it. It connects empty, syncs from the DO,
-and the local draft becomes a fork in the existing sense — `forkedFrom` with its `baseSnapshot`,
-surfaced by the pull-list that shipped on 2026-11-03. No new reconciliation UI.
+**[P8] The duplicate-slides hazard cannot occur, and what is left is an orphan.** *(Rewritten
+2026-11-30 after checking; the previous version would send someone hunting a merge bug that does not
+exist.)*
+
+A browser only ever attaches a local document when that draft carries a `collabId`, which only this
+browser's own promotion sets — and such a draft shares history with the room, so Yjs merges it
+rather than doubling it. Every other way in makes a fresh empty document. So sync-conflicts [P13]'s
+"every slide twice" is unreachable by construction, not by a check someone could remove.
+
+**Who can even be in this position:** the owner's second browser. Alice opens a published timeline
+on two machines, each building a document independently from the record — same `unique_id`s, new
+internal keys — and promotes from one. A *collaborator* cannot get here through the app:
+`listTimelines` reads only `agent.assertDid`, and no screen accepts someone else's `at://` URI. An
+imported JSON copy is a different timeline with no `atUri`, so publishing it makes a new record,
+which is the right answer for an import.
+
+**And the dangerous half is already handled**, by work that predates collaboration. The stale draft
+carries the `atUri` and the `baseCid` it last agreed with, so publishing from it after the room has
+published hits `swapRecord` and is refused with `InvalidSwap` — the three-way conflict dialog from
+2026-11-03, doing its job without knowing collaboration exists.
+
+What remains is tidiness: a draft in the author's list that looks live, is superseded, and says
+nothing. Adopting it as a fork would work — it is the same shape as *Keep both* — but it prevents
+no loss, so it is not what Stage 2 is for.
 
 **[P22] The owner is not a collaborator.** Ownership is a property of the timeline — the DID
 recorded at promotion ([P21]) — and not an entry in the collaborator list with a special role. The
@@ -447,21 +467,11 @@ authorization, which is convenient — the mutation sites are already tagged. Th
 down: the owner is distinguished by what they own, and their bookkeeping travels with the document
 without becoming shared property.
 
-**[P28] is enforced on the client only, and that is a known limit.** *(Added 2026-11-30, after it
-happened.)* A collaborator published a shared timeline, which wrote a record into *their* repo and
-stamped its URI into the shared `meta` — so the owner's own draft reported that it belonged to
-another account. Publishing is now withdrawn from a collaborator, and `TimelineDoc.ownsRecord` gates
-the four owner-only writers so hiding the button is not the only thing standing in the way.
-
-The server does not check this. It would have to decode each Yjs update to see which keys it
-touches, which is real work for a threat that is a modified client rather than a mistake. Worth
-revisiting if the draft store ever holds anything whose integrity is not already the owner's
-problem — and worth knowing rather than assuming in the meantime.
-
-**No repair path for a draft that already points at the wrong record.** *(Settled 2026-11-30.)* The
-damage is three keys in `meta`, and undoing it is a line of code; exposing it is a screen explaining
-a state that should no longer occur. A draft caught by this is abandoned or republished as a new
-timeline.
+**[P28] is enforced on the client only.** `TimelineDoc.ownsRecord` gates the four owner-only writers,
+and the server does not check: it would have to decode each Yjs update to see which keys it touches.
+That is proportionate against a mistake and not against a modified client. **Stage 3 is where this
+matters** — the server publishes on the owner's behalf and reads `publishedSnapshot` and `baseCid`
+to do it, so it would be trusting a field any collaborator's browser can write.
 
 **[P9] Two permission levels, read/write and read-only** (Longform's model, §2), both of them levels
 *for collaborators*; the owner is not a third ([P22]). Not three, not
