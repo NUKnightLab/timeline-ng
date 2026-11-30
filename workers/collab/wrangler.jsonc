@@ -30,6 +30,11 @@
       { "name": "DRAFT", "class_name": "DraftRoom" }
     ]
   },
+  "r2_buckets": [
+    // Collaborators' media, content-addressed, until the owner publishes and
+    // the bytes are re-uploaded to their repo — docs/phase2-plan.md [P12].
+    { "binding": "MEDIA", "bucket_name": "timeline-collab-media" }
+  ],
   "migrations": [
     // SQLite-backed, which is what the free plan allows and the right choice
     // here regardless — see docs/phase2-plan.md §10.8.

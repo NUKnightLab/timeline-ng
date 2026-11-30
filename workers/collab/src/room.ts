@@ -23,6 +23,7 @@ import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
 import * as syncProtocol from 'y-protocols/sync';
 import { AUTH_PROTOCOL, DID_HEADER, EXPIRY_HEADER } from './authProtocol.ts';
+import { cidForBytes, looksLikeBlobCid } from './mediaCid.ts';
 import {
   capabilitiesFor,
   withCollaborator,
@@ -66,12 +67,27 @@ const PENDING_PREFIX = 'u:';
  */
 const COMPACT_DELAY_MS = 10_000;
 
+/**
+ * The largest thing a collaborator can hand us.
+ *
+ * A sanity limit, not a policy: cameras produce files far larger than any
+ * timeline needs, and [P18] says to normalize on ingest in the client, which
+ * should mean nothing near this ever arrives. The cap is what stops a
+ * mistake, or a bug in that resizing, from filling a bucket.
+ */
+const MAX_MEDIA_BYTES = 20 * 1024 * 1024;
+
+/** What the room is given to reach its bucket. */
+interface RoomEnv {
+  MEDIA?: R2Bucket;
+}
+
 export class DraftRoom implements DurableObject {
   #cached: Y.Doc | null = null;
 
   constructor(
     private readonly ctx: DurableObjectState,
-    private readonly env: unknown,
+    private readonly env: RoomEnv,
   ) {}
 
   /**
@@ -145,6 +161,8 @@ export class DraftRoom implements DurableObject {
     const url = new URL(request.url);
     if (url.pathname.endsWith('/promote')) return this.#promote(did);
     if (url.pathname.endsWith('/membership')) return this.#describe(did);
+    const media = /\/media\/([a-z2-7]+)$/.exec(url.pathname);
+    if (media) return this.#media(request, did, media[1]);
     if (url.pathname.endsWith('/collaborators')) return this.#manageCollaborators(request, did);
 
     if (request.headers.get('Upgrade') !== 'websocket') {
@@ -269,6 +287,59 @@ export class DraftRoom implements DurableObject {
     const membership: Membership = { owner: did, collaborators: {} };
     await this.ctx.storage.put(MEMBERSHIP_KEY, membership);
     return Response.json({ owner: did, promoted: true }, { status: 201 });
+  }
+
+  /**
+   * A collaborator's media, held until the owner publishes.
+   *
+   * §4.4: in the spaces design, publishing meant fetching each collaborator's
+   * blobs from *their* PDS with a delegated credential and re-uploading them.
+   * Here the bytes are already ours, so publish is one upload pass under the
+   * owner's session — the largest piece of pure plumbing in the old plan,
+   * gone.
+   *
+   * Stored under the CID the bytes hash to rather than the one the uploader
+   * claimed. That is what makes the owner's re-upload safe: they are
+   * publishing the image the record names, not whatever was filed under its
+   * name. It is also [P12] — the same bytes give the same key here and the
+   * same CID at the PDS, so version history costs one copy and revert is
+   * exact rather than hopeful.
+   */
+  async #media(request: Request, did: string, cid: string): Promise<Response> {
+    const bucket = this.env.MEDIA;
+    if (!bucket) return new Response('No media store configured.', { status: 503 });
+    if (!looksLikeBlobCid(cid)) return new Response('Not a blob CID.', { status: 400 });
+
+    const can = capabilitiesFor(await this.#membership(), did);
+    const key = `${this.ctx.id.toString()}/${cid}`;
+
+    if (request.method === 'GET') {
+      if (!can.read) return new Response('Not a collaborator on this draft.', { status: 403 });
+      const object = await bucket.get(key);
+      if (!object) return new Response('No such media.', { status: 404 });
+      return new Response(object.body, {
+        headers: {
+          'Content-Type': object.httpMetadata?.contentType ?? 'application/octet-stream',
+          // Content-addressed, so a given URL can never mean different bytes.
+          'Cache-Control': 'public, max-age=31536000, immutable',
+        },
+      });
+    }
+
+    if (request.method !== 'PUT') return new Response('Method not allowed.', { status: 405 });
+    if (!can.write) return new Response('Read-only on this draft.', { status: 403 });
+
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    if (bytes.byteLength === 0) return new Response('Empty body.', { status: 400 });
+    if (bytes.byteLength > MAX_MEDIA_BYTES) return new Response('Too large.', { status: 413 });
+    if (cidForBytes(bytes) !== cid) {
+      return new Response('These bytes do not hash to that CID.', { status: 400 });
+    }
+
+    await bucket.put(key, bytes, {
+      httpMetadata: { contentType: request.headers.get('Content-Type') ?? 'application/octet-stream' },
+    });
+    return Response.json({ cid }, { status: 201 });
   }
 
   /**
