@@ -5,6 +5,7 @@
   import { getAuthState, publishTimeline, signOut, uploadBlob, blobUrl, extractCid, listTimelines, getTimeline } from './lib/atproto.svelte.ts';
   import { initAuth, signIn } from './lib/atproto.svelte.ts';
   import { generatePoster } from './lib/poster.ts';
+  import CollabInviteView from './components/CollabInviteView.svelte';
   import { collabRoom, attachCollab, forgetCollabRoom, CollabUnavailable, type CollabSession } from './lib/collabSession.ts';
   import { collabAvailable } from './lib/collabApi.ts';
   import { listDrafts, newDocId, noteDraft, forgetDraft, forgetDraftWithForks, persistDoc, readDraftTimeline,
@@ -41,7 +42,7 @@
 
   // ── View ─────────────────────────────────────────────────────────────────────
 
-  let view = $state<'home' | 'editor'>(_startInEditor ? 'editor' : 'home');
+  let view = $state<'home' | 'editor' | 'collab-invite'>(_startInEditor ? 'editor' : 'home');
 
   // ── Editor state ─────────────────────────────────────────────────────────────
 
@@ -921,8 +922,16 @@
       // has a hard dependency on identity.
       const room = collabRoom();
       if (room) {
-        view = 'editor';
         await initAuth();
+        // Somebody following an invitation without a session gets told what
+        // this is, not an editor. A collaboration session keeps nothing
+        // locally and cannot reach the server without an identity, so an
+        // editor here is one whose every keystroke is discarded.
+        if (getAuthState().status !== 'signed-in') {
+          view = 'collab-invite';
+          return;
+        }
+        view = 'editor';
         try {
           collab = await attachCollab(tldoc.doc, room);
         } catch (cause) {
@@ -1387,7 +1396,9 @@
   }
 </script>
 
-{#if view === 'home'}
+{#if view === 'collab-invite'}
+  <CollabInviteView />
+{:else if view === 'home'}
   <HomeView
     {drafts}
     {persistWarning}
