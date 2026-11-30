@@ -53,6 +53,16 @@
   let handle = $state('');
   let copied = $state(false);
 
+  /**
+   * The link only works for somebody already on the list.
+   *
+   * Access is granted to an account, not to whoever holds the URL, so a link
+   * sent before anyone is invited gets its recipient refused — and the author
+   * finds out from them, not from here. Offering it is the mistake; the
+   * control stays visible and inert so it is clear what it is waiting for.
+   */
+  const linkUsable = $derived(Object.keys(collaborators).length > 0);
+
   async function copyInvite() {
     if (!inviteUrl) return;
     try {
@@ -177,11 +187,23 @@
       -->
       <div class="collab__invite">
         <label class="collab__label" for="collab-link">Send them this link</label>
-        <input id="collab-link" class="collab__input" readonly value={inviteUrl} />
-        <button class="button button-secondary" onclick={copyInvite}>
+        <input
+          id="collab-link"
+          class="collab__input"
+          readonly
+          disabled={!linkUsable}
+          value={linkUsable ? inviteUrl : ''}
+        />
+        <button class="button button-secondary" onclick={copyInvite} disabled={!linkUsable}>
           {copied ? 'Copied' : 'Copy'}
         </button>
       </div>
+      {#if !linkUsable}
+        <p class="collab__intro collab__intro--quiet">
+          Add someone above first. The link opens the timeline for an account
+          you have invited, and turns anyone else away.
+        </p>
+      {/if}
     {/if}
   {/if}
 
@@ -297,6 +319,13 @@
   .collab__input { flex: 1 1 12rem; min-width: 0; }
 
   .collab__input::placeholder { color: #6b7280; }
+
+  .collab__input:disabled,
+  .collab__remove:disabled,
+  .collab__select:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
 
   /*
    * Not the app's accent: on #1a1c1e that orange is the same note as the
