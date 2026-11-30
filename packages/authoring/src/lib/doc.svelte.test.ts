@@ -5,6 +5,7 @@ import { describe, it, expect } from 'vitest';
 import { flushSync } from 'svelte';
 import type { TLEvent, TLTimeline } from '@knight-lab/timeline-ng-core';
 import { TimelineDoc } from './doc.svelte.ts';
+import { readMeta } from './doc.ts';
 
 const moon: TLEvent = {
   unique_id: 'the-moon-landing',
@@ -371,5 +372,37 @@ describe('foreignVersion', () => {
     // copy learns about an off-screen undo the same way it learns about a
     // collaborator.
     expect(doc.foreignVersion).toBeGreaterThan(afterEdit);
+  });
+});
+
+describe('ownsRecord', () => {
+  // [P28]. A collaborator who publishes writes a record into their own repo;
+  // stamping its URI here would tell the owner's draft it belongs to someone
+  // else, because `meta` is shared like everything else in the document.
+  const published: TLTimeline = { events: [moon] };
+
+  it('keeps owner bookkeeping out of a draft this account does not own', () => {
+    const doc = new TimelineDoc();
+    doc.load({ events: [moon] });
+    flushSync();
+
+    doc.ownsRecord = false;
+    doc.setAtUri('at://did:plc:someone-else/com.knightlab.timeline/abc');
+    doc.setCreatedAt('2026-01-01T00:00:00.000Z');
+    doc.rebase(published, 'bafyfake');
+    flushSync();
+
+    expect(doc.atUri).toBeNull();
+    expect(readMeta(doc.doc).createdAt).toBeUndefined();
+    expect(readMeta(doc.doc).baseCid).toBeUndefined();
+  });
+
+  it('is on by default, so a solo draft is untouched', () => {
+    const doc = new TimelineDoc();
+    doc.load({ events: [moon] });
+    doc.setAtUri('at://did:plc:me/com.knightlab.timeline/abc');
+    flushSync();
+
+    expect(doc.atUri).toBe('at://did:plc:me/com.knightlab.timeline/abc');
   });
 });

@@ -7,7 +7,7 @@
   import { generatePoster } from './lib/poster.ts';
   import CollabInviteView from './components/CollabInviteView.svelte';
   import { collabRoom, attachCollab, forgetCollabRoom, CollabUnavailable, type CollabSession } from './lib/collabSession.ts';
-  import { collabAvailable } from './lib/collabApi.ts';
+  import { collabAvailable, membership as fetchMembership } from './lib/collabApi.ts';
   import { listDrafts, newDocId, noteDraft, forgetDraft, forgetDraftWithForks, persistDoc, readDraftTimeline,
     removeDraftEntries, restoreDraftEntries, commitDraftDeletions, sweepPendingDeletions } from './lib/localStore.ts';
   import type { DraftSummary } from './lib/localStore.ts';
@@ -66,6 +66,37 @@
   /** This timeline's room, once promoted, and who may edit it. */
   let collabId = $state<string | null>(null);
   let collaborators = $state<Record<string, 'write' | 'read'>>({});
+  /**
+   * Whether this account owns the room it is in.
+   *
+   * Null until asked, and only meaningful while `collabId` is set — a solo
+   * draft has no owner but its author, so everything stays available.
+   */
+  let collabIsOwner = $state<boolean | null>(null);
+
+  /*
+   * Keep the document's view of ownership in step with the server's.
+   *
+   * [P28]: the four record facts in `meta` are the owner's and would sync to
+   * everyone. A solo draft is always owned, which is why the flag defaults to
+   * true and only a shared draft ever turns it off.
+   */
+  $effect(() => {
+    tldoc.ownsRecord = !collabId || collabIsOwner !== false;
+  });
+
+  /** Learn where we stand, so the app stops offering what the server refuses. */
+  async function loadMembership(id: string) {
+    try {
+      const m = await fetchMembership(id);
+      collaborators = m.collaborators;
+      collabIsOwner = m.can.publish;
+    } catch {
+      // Leave it unknown rather than guessing generous: publishing stays off
+      // until we have been told we may.
+      collabIsOwner = false;
+    }
+  }
 
   /**
    * The link that gets an invited person into this room.
@@ -232,7 +263,19 @@
 
   const isEditingTitle = $derived(selectedId === 'title');
 
-  const canPublish = $derived(auth.status === 'signed-in' && (events.length > 0 || !!titleEvent));
+  /**
+   * Publishing belongs to the owner alone — [P22], §4.2.
+   *
+   * A shared draft whose owner we are not takes this away entirely rather than
+   * failing at the end: a collaborator's publish writes a record into *their*
+   * repo and then stamps that record's URI into the shared document, so the
+   * owner's own draft comes to believe it belongs to somebody else.
+   */
+  const canPublish = $derived(
+    auth.status === 'signed-in' &&
+      (events.length > 0 || !!titleEvent) &&
+      (!collabId || collabIsOwner === true),
+  );
 
   // ── Keeping the drafts list current ───────────────────────────────────────────
   //
@@ -372,6 +415,8 @@
      */
     collabId = summary?.collabId ?? null;
     collaborators = {};
+    collabIsOwner = null;
+    if (collabId) void loadMembership(collabId);
     collabError = null;
     collabNeedsAuth = false;
     if (collabId) {
@@ -932,6 +977,9 @@
           return;
         }
         view = 'editor';
+        collabId = room;
+        collabIsOwner = null;
+        void loadMembership(room);
         try {
           collab = await attachCollab(tldoc.doc, room);
         } catch (cause) {
@@ -987,6 +1035,7 @@
     collabNeedsAuth = false;
     collabId = null;
     collaborators = {};
+    collabIsOwner = null;
     view = 'home';
   }
 
@@ -1016,6 +1065,7 @@
   async function handlePromoted(id: string, owner: string) {
     collabId = id;
     collaborators = {};
+    collabIsOwner = true; // we just claimed it
     if (docId) noteDraft({ id: docId, title: timelineTitle, collabId: id, atUri: atUri ?? undefined, clean: pdsClean });
     drafts = listDrafts();
     try {

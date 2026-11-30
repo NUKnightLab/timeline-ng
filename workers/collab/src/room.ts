@@ -144,6 +144,7 @@ export class DraftRoom implements DurableObject {
 
     const url = new URL(request.url);
     if (url.pathname.endsWith('/promote')) return this.#promote(did);
+    if (url.pathname.endsWith('/membership')) return this.#describe(did);
     if (url.pathname.endsWith('/collaborators')) return this.#manageCollaborators(request, did);
 
     if (request.headers.get('Upgrade') !== 'websocket') {
@@ -268,6 +269,21 @@ export class DraftRoom implements DurableObject {
     const membership: Membership = { owner: did, collaborators: {} };
     await this.ctx.storage.put(MEMBERSHIP_KEY, membership);
     return Response.json({ owner: did, promoted: true }, { status: 201 });
+  }
+
+  /**
+   * Tell a member who owns this draft and what they themselves may do.
+   *
+   * The client needs this to stop offering what it must then refuse. A
+   * collaborator shown a Publish button does not discover the rule when they
+   * press it — they discover it afterwards, in the owner's draft, which now
+   * points at a record in *their* repo.
+   */
+  async #describe(did: string): Promise<Response> {
+    const membership = await this.#membership();
+    const can = capabilitiesFor(membership, did);
+    if (!can.read) return new Response('Not a collaborator on this draft.', { status: 403 });
+    return Response.json({ owner: membership!.owner, collaborators: membership!.collaborators, can });
   }
 
   /**

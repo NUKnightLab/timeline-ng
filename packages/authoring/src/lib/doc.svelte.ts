@@ -391,7 +391,27 @@ export class TimelineDoc {
    * can send it back rather than minting a new one. Written on the first
    * publish and on loading an existing record.
    */
+  /**
+   * Whether this browser's account owns the record this draft publishes to.
+   *
+   * False only inside a shared draft belonging to somebody else, and it gates
+   * every write of *owner bookkeeping* — `atUri`, `baseCid`,
+   * `publishedSnapshot`, `createdAt`. Those four are facts about the owner's
+   * published record, not content, and in a shared document they would sync:
+   * docs/phase2-plan.md [P28].
+   *
+   * This is not theoretical. A collaborator who published wrote a record into
+   * their own repo and stamped its URI here, and the owner's draft then
+   * reported that it belonged to another account. Hiding the button stops the
+   * route people take; this stops the write.
+   *
+   * Deliberately defaults to true, so a solo draft — the overwhelming majority
+   * — behaves exactly as before and nothing has to remember to set it.
+   */
+  ownsRecord = $state(true);
+
   setCreatedAt(createdAt: string): void {
+    if (!this.ownsRecord) return;
     if (this.#meta.createdAt === createdAt) return;
     this.doc.transact(
       () => writeMeta(this.doc, { ...this.#meta, createdAt }),
@@ -428,6 +448,7 @@ export class TimelineDoc {
    * disagrees with the record it has just recorded agreement with.
    */
   adopt(content: TLTimeline, published: TLTimeline, baseCid: string): void {
+    if (!this.ownsRecord) return;
     this.doc.transact(() => loadTimeline(this.doc, content, { ...this.#meta, baseCid }), LOAD_ORIGIN);
     this.rebase(published, baseCid);
     this.#history.clear();
@@ -444,6 +465,7 @@ export class TimelineDoc {
    * whole point of the choice.
    */
   rebase(published: TLTimeline, baseCid: string): void {
+    if (!this.ownsRecord) return;
     this.flushMirrors();
     this.doc.transact(
       () => writeMeta(this.doc, { ...this.#meta, baseCid, publishedSnapshot: JSON.stringify(asStored(published)) }),
@@ -576,6 +598,7 @@ export class TimelineDoc {
    * refused outright.
    */
   setAtUri(atUri: string | null): void {
+    if (!this.ownsRecord) return;
     this.doc.transact(
       () => writeMeta(this.doc, {
         ...this.#meta,

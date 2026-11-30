@@ -73,6 +73,34 @@ async function refuse(response: Response): Promise<never> {
   throw new CollabRequestFailed(await response.text(), response.status);
 }
 
+export interface Capabilities {
+  read: boolean;
+  write: boolean;
+  publish: boolean;
+  invite: boolean;
+}
+
+export interface Membership {
+  owner: string;
+  collaborators: Record<string, Role>;
+  /** What the signed-in account may do here. */
+  can: Capabilities;
+}
+
+/**
+ * Who owns this draft, and what this account may do with it.
+ *
+ * Asked so the app can stop offering what the server would refuse. A
+ * collaborator shown a Publish button does not find out the rule when they
+ * press it; they find out afterwards, from the owner, whose draft now points
+ * at a record in the collaborator's repo.
+ */
+export async function membership(collabId: string): Promise<Membership> {
+  const response = await authorized(`/draft/${collabId}/membership`, {});
+  if (!response.ok) await refuse(response);
+  return (await response.json()) as Membership;
+}
+
 export interface Promotion {
   owner: string;
   /** True when this call created it, false when it was already ours. */
