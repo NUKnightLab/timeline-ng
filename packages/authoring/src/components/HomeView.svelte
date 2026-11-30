@@ -275,6 +275,23 @@
    * in by `atUri` when `listTimelines` returns, which is why this is derived
    * rather than assembled once.
    */
+  /**
+   * What is true of the unpublished timelines in this list.
+   *
+   * "Kept in this browser only" stopped being true the day a draft could be
+   * shared for collaboration: a promoted one is on a Knight Lab server too.
+   * Qualified rather than tagged per row — the comment by the markup records
+   * that a per-row tag was tried and read as noise, and this is still a fact
+   * about a category rather than about any one timeline.
+   */
+  const draftListNote = $derived.by(() => {
+    const unpublished = rows.filter((r) => !r.published);
+    if (unpublished.length === 0) return null;
+    return unpublished.some((r) => r.draft?.collabId)
+      ? 'Timelines you haven’t published are kept in this browser, apart from any you have shared for collaboration.'
+      : 'Timelines you haven’t published are kept in this browser only.';
+  });
+
   const rows = $derived(timelineRows(
     drafts,
     publishedTimelines,
@@ -759,8 +776,8 @@
                applies to: it is a fact about a category of timeline, and as a
                per-row tag it was both noise and part of what made two rows
                read as two different kinds of thing. -->
-          {#if rows.some((r) => !r.published)}
-            <p class="draft-list-note">Timelines you haven’t published are kept in this browser only.</p>
+          {#if draftListNote}
+            <p class="draft-list-note">{draftListNote}</p>
           {/if}
           {@render rowList()}
         {:else if listLoading}

@@ -562,7 +562,13 @@
       </button>
     {/if}
     {#if warnBack}
-      <span class="warn-back" role="alert">Unpublished changes — kept in this browser</span>
+      <!--
+        The same claim as the home screen's note, and false for the same
+        reason once a draft is shared: it is on a server too.
+      -->
+      <span class="warn-back" role="alert">
+        {collabId ? 'Unpublished changes' : 'Unpublished changes — kept in this browser'}
+      </span>
     {/if}
     <div class="subnav-actions">
       <button class="btn-events" onclick={() => { showEventList = !showEventList; showShare = false; }}>
