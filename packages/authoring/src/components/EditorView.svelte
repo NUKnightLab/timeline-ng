@@ -585,10 +585,19 @@
       {:else if pdsClean && atUri && auth.status === 'signed-in'}
         <span class="publish-status">Published ✓</span>
       {:else}
-        <button class="btn-publish" onclick={onpublish} disabled={!canPublish}
-          title={canPublish ? 'Publish to your account' : 'Sign in to publish'}>
-          {atUri ? 'Publish changes' : 'Publish'}
-        </button>
+        <!--
+          Absent rather than disabled inside somebody else's shared draft.
+          Only the owner publishes (§4.2, [P22]), and a greyed Publish reads as
+          "not yet" — a thing to come back to — when the answer is that it is
+          not this person's to do. Elsewhere it stays visible and disabled,
+          because there "sign in" really is the missing step.
+        -->
+        {#if !collabId || canPublish}
+          <button class="btn-publish" onclick={onpublish} disabled={!canPublish}
+            title={canPublish ? 'Publish to your account' : 'Sign in to publish'}>
+            {atUri ? 'Publish changes' : 'Publish'}
+          </button>
+        {/if}
       {/if}
       <!--
         Separate from Share, which is about links to the *published* timeline.

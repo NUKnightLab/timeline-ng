@@ -300,3 +300,27 @@ describe('deleting with an undo window', () => {
     expect(listDrafts().map((d) => d.id)).toEqual(['one']);
   });
 });
+
+describe('noteDraft keeps what its callers do not know about', () => {
+  // The index is written by routine things — autosaving a title, going home —
+  // which pass only what they know. A field they omit must survive, or it is
+  // lost the first time somebody types.
+  it('keeps collabId through a write that does not mention it', () => {
+    const id = newDocId();
+    noteDraft({ id, title: 'Shared', collabId: 'room-abc' });
+    noteDraft({ id, title: 'Shared, retitled' });
+
+    const entry = listDrafts().find((d) => d.id === id);
+    expect(entry?.collabId).toBe('room-abc');
+    expect(entry?.title).toBe('Shared, retitled');
+  });
+
+  it('still lets a caller set one', () => {
+    const id = newDocId();
+    noteDraft({ id, title: 'Solo' });
+    expect(listDrafts().find((d) => d.id === id)?.collabId).toBeUndefined();
+
+    noteDraft({ id, title: 'Solo', collabId: 'room-xyz' });
+    expect(listDrafts().find((d) => d.id === id)?.collabId).toBe('room-xyz');
+  });
+});

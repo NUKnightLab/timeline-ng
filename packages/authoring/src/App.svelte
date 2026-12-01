@@ -8,6 +8,7 @@
   import CollabInviteView from './components/CollabInviteView.svelte';
   import { collabRoom, attachCollab, forgetCollabRoom, CollabUnavailable, type CollabSession } from './lib/collabSession.ts';
   import { collabAvailable, membership as fetchMembership } from './lib/collabApi.ts';
+  import { handleForDid } from './lib/atproto.svelte.ts';
   import { listDrafts, newDocId, noteDraft, forgetDraft, forgetDraftWithForks, persistDoc, readDraftTimeline,
     removeDraftEntries, restoreDraftEntries, commitDraftDeletions, sweepPendingDeletions } from './lib/localStore.ts';
   import type { DraftSummary } from './lib/localStore.ts';
@@ -125,6 +126,16 @@
       collaborators = m.collaborators;
       collabOwner = m.owner;
       collabIsOwner = m.can.publish;
+      // Name the owner on the home row rather than "another account". That
+      // was a gap, not a precaution: nothing knew whose it was until the room
+      // could be asked.
+      if (!m.can.publish && docId) {
+        const handle = await handleForDid(m.owner);
+        if (handle) {
+          noteDraft({ id: docId, title: tldoc.title, collabId: id, ownerHandle: handle });
+          drafts = listDrafts();
+        }
+      }
     } catch {
       // Leave it unknown rather than guessing generous: publishing stays off
       // until we have been told we may.
@@ -505,6 +516,12 @@
     // and the Script 7 message below would be two wrong statements — that it
     // left an account it was never in, and that publishing would put it back,
     // when publishing offers to make a *new* timeline here instead.
+    // A shared draft this account does not own is not this account's to
+    // reconcile. The message below would be advice for a different situation —
+    // sign in as them, or publish a copy — when the right answer is that the
+    // owner publishes and the collaborator does not.
+    if (collabId && collabIsOwner === false) return 'clear';
+
     const owner = ownerOf(uri);
     if (owner && owner !== auth.session.sub) {
       // The handle is on the index entry, not in the document: it is about

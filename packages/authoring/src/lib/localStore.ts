@@ -162,6 +162,12 @@ export function noteDraft(summary: Omit<DraftSummary, 'editedAt'> & { editedAt?:
   // which is the one thing that makes its reconciliation cheap.
   const forkedFrom = summary.forkedFrom ?? existing?.forkedFrom;
   if (forkedFrom) entry.forkedFrom = forkedFrom;
+  // And the room, for the same reason and with sharper consequences. Lose it
+  // and the draft stops being a shared one as far as the app is concerned, so
+  // publishing is offered again, media resolves against a PDS that has never
+  // held it, and reopening does not rejoin. Autosaving a title was enough.
+  const collabId = summary.collabId ?? existing?.collabId;
+  if (collabId) entry.collabId = collabId;
   writeIndex([entry, ...rest]);
 }
 
