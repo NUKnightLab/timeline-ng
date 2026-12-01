@@ -129,6 +129,22 @@
    */
   let membershipReady: Promise<void> | null = null;
 
+  /**
+   * Which run of the collaboration state this is.
+   *
+   * Bumped wherever that state is torn down and rebuilt — opening a draft,
+   * joining a room, leaving one. A reset is synchronous and complete, but it
+   * cannot reach a request already in flight: that request resolves afterwards
+   * and its continuation is holding values from before the reset while reading
+   * shared state from after it. Comparing the counter is how a continuation
+   * asks whether the world it was written for still exists.
+   *
+   * It is a counter rather than a comparison against `collabId` because
+   * leaving a room and coming back to it is a real sequence, and the id would
+   * compare equal across a teardown that invalidated everything else.
+   */
+  let collabGeneration = 0;
+
   /** Start the load if nobody has, and hand back something to wait on. */
   function ensureMembership(id: string): Promise<void> {
     if (!membershipReady) membershipReady = loadMembership(id);
@@ -137,24 +153,34 @@
 
   /** Learn where we stand, so the app stops offering what the server refuses. */
   async function loadMembership(id: string) {
+    const gen = collabGeneration;
+    // The draft this answer gets filed against, read now rather than whenever
+    // the request happens to return. `docId` is live: by then it can be a
+    // different draft, and writing this room's id onto it would send that
+    // draft to the wrong room every time it was opened afterwards.
+    const forDoc = docId;
     try {
       const m = await fetchMembership(id);
+      if (gen !== collabGeneration) return;
       collaborators = m.collaborators;
       collabOwner = m.owner;
       collabIsOwner = m.can.publish;
       // Name the owner on the home row rather than "another account". That
       // was a gap, not a precaution: nothing knew whose it was until the room
       // could be asked.
-      if (!m.can.publish && docId) {
+      if (!m.can.publish && forDoc) {
         const handle = await handleForDid(m.owner);
+        // A second request, so a second chance to have been left behind.
+        if (gen !== collabGeneration) return;
         if (handle) {
-          noteDraft({ id: docId, title: tldoc.title, collabId: id, ownerHandle: handle });
+          noteDraft({ id: forDoc, title: tldoc.title, collabId: id, ownerHandle: handle });
           drafts = listDrafts();
         }
       }
     } catch {
       // Leave it unknown rather than guessing generous: publishing stays off
       // until we have been told we may.
+      if (gen !== collabGeneration) return;
       collabIsOwner = false;
     }
   }
@@ -479,6 +505,7 @@
     collabIsOwner = null;
     collabOwner = null;
     membershipReady = null;
+    collabGeneration += 1;
     if (collabId) void ensureMembership(collabId);
     collabError = null;
     collabNeedsAuth = false;
@@ -545,11 +572,11 @@
       // collaborator to sign in as somebody else or publish a copy they have
       // no button for. Reloading reset the flag and lost the same race, which
       // is what made it look like a settled verdict rather than a timing bug.
-      const room = collabId;
-      await ensureMembership(room);
-      // The draft can be closed or swapped while that request is out; this
-      // answer is about the room we asked about and no other.
-      if (collabId !== room) return 'clear';
+      const gen = collabGeneration;
+      await ensureMembership(collabId);
+      // The draft can be closed or swapped while that request is out, and a
+      // verdict written then would be about a draft nobody is looking at.
+      if (gen !== collabGeneration) return 'clear';
       if (collabIsOwner === false) return 'clear';
     }
 
@@ -1064,6 +1091,7 @@
         collabIsOwner = null;
         collabOwner = null;
         membershipReady = null;
+        collabGeneration += 1;
         void ensureMembership(room);
         try {
           collab = await attachCollab(tldoc.doc, room);
@@ -1123,6 +1151,7 @@
     collaborators = {};
     collabIsOwner = null;
     membershipReady = null;
+    collabGeneration += 1;
     view = 'home';
   }
 
@@ -1154,6 +1183,12 @@
     collaborators = {};
     collabIsOwner = true; // we just claimed it
     collabOwner = owner;
+    // Promotion builds the collaboration state rather than tearing it down,
+    // but it is still a new run of it, and the flag it sets by hand is one an
+    // older request could otherwise land on top of. Every place that assigns
+    // this state wholesale bumps, so the rule has no exceptions to remember.
+    membershipReady = null;
+    collabGeneration += 1;
     if (docId) noteDraft({ id: docId, title: timelineTitle, collabId: id, atUri: atUri ?? undefined, clean: pdsClean });
     drafts = listDrafts();
     try {
