@@ -551,10 +551,23 @@ one. Two ways of finding that out, both hit by hand:
   uploading, and nobody can publish, because nobody owns it. This is the common case: most
   collaboration happens before the first publish.
 
-**[P33] The owner deleting their draft is the event; deleting the record is not.** Unpublishing is
-something an owner may do and undo, and a room whose owner is still in it is still that owner's.
-Deleting the draft is different: the client drops `collabId`, so there is no way back in. Treating
-the two alike would end a room every time somebody withdrew a timeline to work on it.
+**[P33] — struck the same day it was written.** It said the owner deleting their *draft* was the
+departure and deleting the *record* was not, on the reasoning that unpublishing is something an
+owner may do and undo. The distinction does not exist in the product: `deleteWholeTimeline` deletes
+the record *and* forgets the local draft — "one object, one deletion", by its own comment — so the
+owner loses `collabId` either way and has no way back into the room. There is no path by which an
+owner withdraws a timeline and stays.
+
+**[P33a] Both deletions are departures, because both take the owner's local draft with them.**
+What distinguishes them is only what the collaborator can notice: with a record, its absence; with
+a never-published draft, nothing at all. That is a difference in symptoms, not in events, and the
+announcement in [P38] covers both.
+
+Found by testing: Bob's collaborate sheet listed Alice as Owner directly beneath a banner saying
+Alice had deleted the timeline. Both statements were true of what they described — the room still
+records her as owner, because nothing told it otherwise — and together they are a contradiction.
+The sheet is the clearest place this shows, and it should not be patched there: a line explaining
+the discrepancy would be writing down a model we know to be wrong.
 
 **[P34] An ownerless room keeps running, read and write, for everyone already in it.** The
 alternative — closing it — lets an owner destroy other people's working copies by tidying their own
