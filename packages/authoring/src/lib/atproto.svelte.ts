@@ -789,6 +789,32 @@ export async function deleteTimeline(uri: string): Promise<{ ok: true } | { ok: 
   }
 }
 
+/**
+ * Is the record behind this URI still there?
+ *
+ * Three answers, not two. A collaborator's draft points at a record in
+ * somebody else's repo, and "gone" is a thing worth telling them — but only
+ * when we actually know it. A network failure that read as deletion would be
+ * the most alarming possible way to say "offline", so anything that is not a
+ * plain not-found comes back unknown and says nothing.
+ */
+export async function recordExists(uri: string): Promise<boolean | 'unknown'> {
+  if (_state.status !== 'signed-in') return 'unknown';
+  const { agent } = _state;
+  const m = uri.match(/^at:\/\/([^/]+)\/([^/]+)\/([^/]+)$/);
+  if (!m) return 'unknown';
+  const [, repo, collection, rkey] = m;
+  try {
+    await agent.com.atproto.repo.getRecord({ repo, collection, rkey });
+    return true;
+  } catch (err) {
+    // The repo being gone is a different event from the record being deleted
+    // — the whole account went — and gets no opinion here rather than a
+    // message about a timeline.
+    return (err as { error?: string })?.error === 'RecordNotFound' ? false : 'unknown';
+  }
+}
+
 export async function getTimeline(uri: string): Promise<{ title?: string; cid?: string; createdAt?: string; timeline: TLTimeline } | null> {
   if (_state.status !== 'signed-in') return null;
   const { agent } = _state;

@@ -5,6 +5,7 @@
   import { orphanForks, timelineRows } from '../lib/timelineRows.ts';
   import type { TimelineRecord, TimelineRow } from '../lib/timelineRows.ts';
   import { getAuthState, listTimelines, getTimeline, deleteTimeline } from '../lib/atproto.svelte.ts';
+  import { membership } from '../lib/collabApi.ts';
   import AppNavbar from './AppNavbar.svelte';
   import AuthButton from './AuthButton.svelte';
   import { SlidePlayer, loadTimeline } from '@knight-lab/timeline-ng';
@@ -219,14 +220,38 @@
     return uri === DEMO_URI;
   }
 
-  function startDelete(uri: string) {
-    confirmDeleteUri = uri;
+  /**
+   * Who else loses this, asked while the question is still open.
+   *
+   * Null when there is nobody or nothing has been asked; a count once the
+   * room has answered; 'unknown' when it could not be reached, which is worth
+   * saying rather than swallowing — "this is shared and I could not find out
+   * with whom" is still a reason to stop and think.
+   */
+  let deleteAffects = $state<number | 'unknown' | null>(null);
+
+  function startDelete(row: TimelineRow) {
+    confirmDeleteUri = row.record!.uri;
     demoDeleteConfirmText = '';
+    deleteAffects = null;
+    // Deleting the record leaves the room standing and tells nobody in it, so
+    // the only moment this can be said is before the click. A promoted draft
+    // nobody was ever invited to is not shared in any sense the author would
+    // recognise, so the count — not the room's existence — is what decides
+    // whether anything is said at all.
+    const room = row.draft?.collabId;
+    if (!room) return;
+    const asked = row.record!.uri;
+    void membership(room).then(
+      (m) => { if (confirmDeleteUri === asked) deleteAffects = Object.keys(m.collaborators).length; },
+      () => { if (confirmDeleteUri === asked) deleteAffects = 'unknown'; },
+    );
   }
 
   function cancelDelete() {
     confirmDeleteUri = null;
     demoDeleteConfirmText = '';
+    deleteAffects = null;
   }
 
   $effect(() => {
@@ -508,6 +533,20 @@
             browser goes too{#if row.state === 'changed' || row.state === 'behind'}, including
             changes you have not published{/if}.{/if}
           </span>
+          {#if deleteAffects === 'unknown'}
+            <span class="confirm-label confirm-label-shared">
+              This timeline is shared, and the collaboration server could not be reached to say
+              with whom. Whoever has it keeps their copy and their editing session; what they lose
+              is the published timeline, with no notice from you.
+            </span>
+          {:else if typeof deleteAffects === 'number' && deleteAffects > 0}
+            <span class="confirm-label confirm-label-shared">
+              {deleteAffects === 1 ? 'One person is' : `${deleteAffects} people are`} collaborating
+              on this. {deleteAffects === 1 ? 'They keep their copy' : 'They keep their copies'} and
+              can go on editing; what goes is the published timeline, and nothing tells them
+              you did it.
+            </span>
+          {/if}
           <button class="btn-confirm-delete"
             onclick={() => deleteWholeTimeline(row)}
             disabled={deletingUri === row.record.uri}>
@@ -530,7 +569,7 @@
         aria-label={`Delete ${row.title}`}
         disabled={!!openingUri || !!deletingUri}
         onclick={() => (row.published && row.record
-          ? startDelete(row.record.uri)
+          ? startDelete(row)
           : row.draft && ondeletedraft(row.draft.id, index))}
       >✕</button>
     {/if}
@@ -1551,6 +1590,9 @@
      unrelated things. */
   .draft-row-published { color: #15803d; }
   .draft-row-unpublished { color: #92400e; font-weight: 600; }
+
+  /* A second line in the same confirm, for the part that is about other people. */
+  .confirm-label-shared { font-weight: 600; }
   /* Neither good news nor a warning: a fact about which account this one
      publishes to. */
   .draft-row-other { color: #4b5563; font-weight: 600; }

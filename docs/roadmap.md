@@ -453,19 +453,28 @@ is now false in its particulars, since there is nothing left to publish changes
 to. Its second offer, publish this as a new timeline, happens to be exactly
 right.
 
-Three separable pieces, in the order they are worth doing:
+Three separable pieces. The first two are done (2026-12-01):
 
-- *Warn the owner first.* The delete confirmation says nothing about
-  collaborators, and the code comment beside it ("the record is gone for
-  everyone") reads as an assumption that nobody else was holding it.
-  Prevention beats a good error message.
-- *Tell the collaborator.* Cheapest honest version: when a draft is
-  collaborative and owned by someone else, resolve `meta.atUri` on open; a
-  404 means deleted, and the message should say so and offer the fork. This
-  also covers deletion from any other client, which a server notification
-  would not.
-- *Tell the room.* Only a server-side signal can reach Bob while he is sitting
-  in the editor, which is what "more insistent" really asks for. It needs a
-  decision first about what deletion means for the room: the draft and the
-  published record are different objects, and deleting one is not obviously an
-  instruction to destroy the other.
+- ~~*Warn the owner first.*~~ The delete confirmation now asks the room how
+  many collaborators there are and says what they lose, including that nothing
+  will tell them. A promoted draft nobody was invited to says nothing, so the
+  warning does not cry wolf.
+- ~~*Tell the collaborator.*~~ On open, a shared draft this account does not
+  own resolves its `atUri`; a `RecordNotFound` is reported in the alarm
+  register rather than the usual calm one, and cannot be dismissed. Anything
+  that is not a plain not-found says nothing, so being offline never reads as
+  deletion.
+- *Tell the room.* Still open, and the only version that reaches somebody
+  already sitting in the editor — which is what "more insistent" really asked
+  for. It needs a decision first about what deletion means for the room: the
+  draft and the published record are different objects, and deleting one is
+  not obviously an instruction to destroy the other.
+
+Also still open, and the harder half: **a collaborator has no way to keep the
+work.** They are told the timeline is gone and that their copy is fine, which
+is true, but `canPublish` requires owning the room, so there is no button that
+turns their copy into a timeline of their own. Publishing it would be
+reasonable — deleting a record is unpublishing, not revoking, and the two are
+separate levers the owner has — but it raises attribution, which §5's
+publication log is the right place to answer: republished co-authored content
+carries no trace of who else wrote it.

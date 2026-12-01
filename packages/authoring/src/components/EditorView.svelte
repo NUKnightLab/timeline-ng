@@ -40,6 +40,8 @@
      * (Scripts 3, 7 and 8, and an automatic merge). A statement, not a prompt.
      */
     syncNote?: string | null;
+    /** 'alarm' for a note that reports something broken rather than something done. */
+    syncTone?: 'info' | 'alarm';
     /**
      * Why this editor is not connected to a collaboration session, when it was
      * asked to join one. Temporary, with `?collab=` — see lib/collabSession.ts.
@@ -120,7 +122,7 @@
 
   let {
     timelineTitle, titleEvent, entries, selectedId, selectedEvent, isEditingTitle,
-    timeline, atUri, pdsClean, publishStatus, publishTone = 'ok', syncNote = null, collabError = null, collabNeedsAuth = false, onreauthorize,
+    timeline, atUri, pdsClean, publishStatus, publishTone = 'ok', syncNote = null, syncTone = 'info', collabError = null, collabNeedsAuth = false, onreauthorize,
     collabEnabled = false, collabId = null, collaborators = {}, collabOwner = null, canInvite = false, collabInviteUrl = null, onpromoted, oncollaborators, ondismissnote,
     onreviewincoming = null,
     forkCount = 0, settledForkCount = 0, onreviewfork, onforgetsettledforks,
@@ -653,7 +655,12 @@
     the subnav is where the short status belongs and this one is a sentence.
   -->
   {#if syncNote}
-    <div class="sync-note" role="status">
+    <!--
+      `alert` rather than `status` when it is an alarm: this is the one note
+      here that is not a report of something already handled, and a screen
+      reader should not have to wait for a lull to hear it.
+    -->
+    <div class="sync-note" class:sync-note--alarm={syncTone === 'alarm'} role={syncTone === 'alarm' ? 'alert' : 'status'}>
       <span>{syncNote}</span>
       {#if onreviewincoming}
         <button class="sync-note__action" onclick={onreviewincoming}>See what changed</button>
@@ -1184,6 +1191,16 @@
     border-bottom: 1px solid #d3dde6;
     font-size: 0.82rem;
     color: #2d4356;
+  }
+
+  /*
+   * Borrowed from .collab-note rather than a third red: both say the same
+   * thing — what you are doing is not reaching where you think it is.
+   */
+  .sync-note--alarm {
+    background: #fdecea;
+    border-bottom-color: #f5c6c0;
+    color: #611a15;
   }
 
   /*

@@ -9,7 +9,7 @@
   import { collabRoom, attachCollab, forgetCollabRoom, CollabUnavailable, type CollabSession } from './lib/collabSession.ts';
   import { collabAvailable, membership as fetchMembership } from './lib/collabApi.ts';
   import { liftRoomMediaIntoRepo } from './lib/mediaUpload.svelte.ts';
-  import { handleForDid } from './lib/atproto.svelte.ts';
+  import { handleForDid, recordExists } from './lib/atproto.svelte.ts';
   import { listDrafts, newDocId, noteDraft, forgetDraft, forgetDraftWithForks, persistDoc, readDraftTimeline,
     removeDraftEntries, restoreDraftEntries, commitDraftDeletions, sweepPendingDeletions } from './lib/localStore.ts';
   import type { DraftSummary } from './lib/localStore.ts';
@@ -237,6 +237,17 @@
    * both ways, so a change it made on the author's behalf is announced too.
    */
   let syncNote = $state<string | null>(null);
+  /**
+   * Whether that note is a report or an alarm.
+   *
+   * Only one thing raises it — the record a shared draft publishes to having
+   * been deleted out from under its collaborators — and that is deliberately
+   * the one note here that is neither dismissible nor the same calm blue as
+   * "updated from another browser". Everything else leaves it alone, and
+   * `checkPublished` puts it back at the start of every run, so the alarm
+   * cannot outlive the condition that raised it.
+   */
+  let syncTone = $state<'info' | 'alarm'>('info');
 
   /** Set while the open draft is a fork: it holds no claim on a record ([P10]). */
   let forkOf = $state<DraftSummary['forkedFrom'] | null>(null);
@@ -544,6 +555,7 @@
    * of the question.
    */
   async function checkPublished(occasion: 'open' | 'publish'): Promise<'clear' | 'asked'> {
+    syncTone = 'info';
     const uri = tldoc.atUri;
     if (!uri) return 'clear';
 
@@ -577,7 +589,25 @@
       // The draft can be closed or swapped while that request is out, and a
       // verdict written then would be about a draft nobody is looking at.
       if (gen !== collabGeneration) return 'clear';
-      if (collabIsOwner === false) return 'clear';
+      if (collabIsOwner === false) {
+        // Deleting the published record does not touch the room, so nothing
+        // tells a collaborator it happened: their draft stays editable, their
+        // room stays live, and the owner's own "no longer in your account"
+        // check cannot fire here, because it is computed from *this* account's
+        // records and this record was never in them. Asking the repo directly
+        // is the only way a collaborator finds out.
+        const still = await recordExists(uri);
+        if (gen !== collabGeneration) return 'clear';
+        if (still === false) {
+          const whose = drafts.find((d) => d.id === docId)?.ownerHandle;
+          // Not "you have lost it": the room is untouched and so is this copy.
+          // What is gone is the published timeline and every link to it, which
+          // is the part nobody else is in a position to tell them.
+          syncNote = `${whose ? `“${whose}”` : 'The owner'} deleted this timeline. It is no longer published, and its embeds and share links have stopped working. Your copy here is untouched — you can keep editing, and everyone still in the room sees it — but there is nothing to publish it back to.`;
+          syncTone = 'alarm';
+        }
+        return 'clear';
+      }
     }
 
     const owner = ownerOf(uri);
@@ -1639,7 +1669,8 @@
     onresolvefork={resolveFork}
     canPublish={canPublishHere}
     {syncNote}
-    ondismissnote={() => (syncNote = null)}
+    {syncTone}
+    ondismissnote={syncTone === 'alarm' ? undefined : () => (syncNote = null)}
     {deletedItem}
     {deletedItemLeaving}
     {settings}
