@@ -62,6 +62,18 @@
   let busy = $state(false);
   let error = $state<string | null>(null);
   let handle = $state('');
+
+  /**
+   * Put the caret where the next thing will be typed.
+   *
+   * Opening this sheet is almost always the first half of inviting somebody,
+   * and the handle usually arrives by paste. Focus on mount rather than on a
+   * change, so re-rendering the list — which happens on every invite — does
+   * not snatch the caret back mid-word.
+   */
+  function focusOnOpen(node: HTMLInputElement) {
+    node.focus();
+  }
   let copied = $state(false);
 
   /**
@@ -214,6 +226,7 @@
         bind:value={handle}
         placeholder="someone.bsky.social"
         disabled={busy}
+        use:focusOnOpen
         onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); invite(); } }}
       />
       <select class="collab__select" bind:value={role} disabled={busy} aria-label="What they can do">
@@ -237,6 +250,16 @@
         <input id="collab-link" class="collab__input" readonly value={inviteUrl} />
         <button class="collab__btn" onclick={copyInvite}>{copied ? 'Copied' : 'Copy'}</button>
       </div>
+      <!--
+        Inviting grants access and announces nothing. There is no notification
+        channel by design (coauthoring.md §6.3), and until they open the link
+        the timeline is not in their list either — so an author who invites and
+        waits is waiting for something that will not happen.
+      -->
+      <p class="collab__intro collab__intro--quiet">
+        Inviting doesn’t notify anyone. Send them the link — the timeline won’t
+        appear in their own list until they’ve opened it once.
+      </p>
     {/if}
   {/if}
 
