@@ -660,12 +660,24 @@
    * absence is worth saying — the owner themselves never sees this — and
    * `collabIsOwner === false` is the test, since null still means unknown.
    */
+  let _sayingOwnerLeft = false;
+
   $effect(() => {
-    if (!collabOwnerLeft || collabIsOwner !== false) return;
-    const whose = untrack(() => drafts.find((d) => d.id === docId)?.ownerHandle);
-    syncNote = `${whose ? `“${whose}”` : 'The owner'} has deleted their copy and left this timeline. `
-      + 'It stays in your list and you can keep editing it with anyone else here, but nobody can publish it now.';
-    syncTone = 'alarm';
+    if (collabOwnerLeft && collabIsOwner === false) {
+      const whose = untrack(() => drafts.find((d) => d.id === docId)?.ownerHandle);
+      syncNote = `${whose ? `“${whose}”` : 'The owner'} has deleted their copy and left this timeline. `
+        + 'It stays in your list and you can keep editing it with anyone else here, but nobody can publish it now.';
+      syncTone = 'alarm';
+      _sayingOwnerLeft = true;
+      return;
+    }
+    // Withdrawn, which happens when the owner turns out to be here after all
+    // — an undone deletion, or a client that announced and then came back.
+    // Only this note is cleared, and only if this is what put it up.
+    if (!untrack(() => _sayingOwnerLeft)) return;
+    _sayingOwnerLeft = false;
+    syncNote = null;
+    syncTone = 'info';
   });
 
   // ── Reconciling with the published record ─────────────────────────────────────
@@ -1464,12 +1476,6 @@
     // A second delete while a card is up commits the first rather than losing
     // track of it: one card, one offer.
     commitDeletedDrafts();
-    // Both delete paths take the owner's local copy with them and leave no way
-    // back in, so both are departures ([P33a]). The server refuses this from
-    // anyone but the owner, which is why it can be sent without asking first;
-    // the deletion has already happened, so nothing waits on it or reports it.
-    const leavingRoom = drafts.find((d) => d.id === id)?.collabId;
-    if (leavingRoom) void leaveRoom(leavingRoom).catch(() => {});
     // The deleted draft may still be what a reload would reopen, and reopening
     // it is how it comes back: the editor writes the index on the way out.
     // Undo restores the entry, not this, which is right — the card is on the
@@ -1496,7 +1502,21 @@
     const pending = deletedDrafts;
     deletedDrafts = null;
     deletedDraftsLeaving = false;
-    if (pending) void commitDraftDeletions(pending.entries);
+    if (!pending) return;
+    // Here and not at the click. Both delete paths take the owner's local copy
+    // with them and leave no way back in, so both are departures ([P33a]) —
+    // but only once the undo window has closed. Telling the room at the click
+    // announced a departure that had not happened, and undo put the draft back
+    // for the owner while leaving everyone else looking at a timeline its
+    // owner had supposedly abandoned.
+    //
+    // The server refuses this from anyone but the owner, so it can be sent
+    // without asking first; the deletion has already happened, so nothing
+    // waits on it or reports it.
+    for (const entry of pending.entries) {
+      if (entry.collabId) void leaveRoom(entry.collabId).catch(() => {});
+    }
+    void commitDraftDeletions(pending.entries);
   }
 
   /** Put the draft back, documents untouched because they were never dropped. */

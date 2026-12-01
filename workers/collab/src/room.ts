@@ -25,6 +25,8 @@ import * as syncProtocol from 'y-protocols/sync';
 import { AUTH_PROTOCOL, DID_HEADER, EXPIRY_HEADER } from './authProtocol.ts';
 import { cidForBytes, looksLikeBlobCid } from './mediaCid.ts';
 import {
+  asDeparted,
+  asPresent,
   capabilitiesFor,
   withCollaborator,
   withoutCollaborator,
@@ -176,6 +178,14 @@ export class DraftRoom implements DurableObject {
     // unpromoted draft has no owner, so nobody has any capability on it.
     const can = capabilitiesFor(await this.#membership(), did);
     if (!can.read) return new Response('Not a collaborator on this draft.', { status: 403 });
+
+    // Before the handshake, so the document this connection is about to sync
+    // already says the right thing. The owner opening the room is direct
+    // evidence of presence, which is the opposite of the inference [P38]
+    // forbids: that rule is against concluding *departure* from silence.
+    // An undone deletion arrives here, and so does an owner who announced and
+    // then came back.
+    if (can.publish) await this.#ownerIsHere();
 
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
@@ -410,9 +420,25 @@ export class DraftRoom implements DurableObject {
     }
     if (membership.ownerLeft) return Response.json({ ok: true });
 
-    await this.ctx.storage.put(MEMBERSHIP_KEY, { ...membership, ownerLeft: true });
-    await this.#announceOwnerLeft();
+    await this.ctx.storage.put(MEMBERSHIP_KEY, asDeparted(membership));
+    await this.#announceOwnerLeft(true);
     return Response.json({ ok: true });
+  }
+
+  /**
+   * The owner is connecting, so they have not gone after all.
+   *
+   * Deleting a draft is undoable in the authoring app, and the announcement
+   * waits for that window to close — but the window is a client's timer, and
+   * a tab closed mid-undo or a second browser still holding the draft can
+   * both leave the room believing something the owner would contradict by
+   * walking in. This is the contradiction, taken at face value.
+   */
+  async #ownerIsHere(): Promise<void> {
+    const membership = await this.#membership();
+    if (!membership?.ownerLeft) return;
+    await this.ctx.storage.put(MEMBERSHIP_KEY, asPresent(membership));
+    await this.#announceOwnerLeft(false);
   }
 
   /**
@@ -429,13 +455,15 @@ export class DraftRoom implements DurableObject {
    * server's. Nothing in TimelineDoc reads this map, so it is inert to
    * everything but the one component that asks.
    */
-  async #announceOwnerLeft(): Promise<void> {
+  async #announceOwnerLeft(left: boolean): Promise<void> {
     const doc = await this.#doc();
     const changes: Uint8Array[] = [];
     const onUpdate = (update: Uint8Array) => { changes.push(update); };
     doc.on('update', onUpdate);
     try {
-      doc.getMap('room').set('ownerLeft', true);
+      // Set to false rather than deleted, so a client holding `true` is told
+      // the new value instead of being left with the old one by omission.
+      doc.getMap('room').set('ownerLeft', left);
     } finally {
       doc.off('update', onUpdate);
     }

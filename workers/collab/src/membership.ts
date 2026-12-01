@@ -84,6 +84,26 @@ export function capabilitiesFor(membership: Membership | null, did: string | nul
   return NOTHING;
 }
 
+/**
+ * The owner has gone, and has come back — Stage 7.
+ *
+ * Here rather than in the Durable Object for the reason at the top of this
+ * file: it is a decision about what a membership *is*, and it has two
+ * properties worth testing without a room around it. It changes nobody's
+ * capabilities ([P36]), and it round-trips — a room whose owner leaves and
+ * returns is indistinguishable from one they never left, which is what makes
+ * an undone deletion recoverable rather than merely forgiven.
+ */
+export function asDeparted(membership: Membership): Membership {
+  return { ...membership, ownerLeft: true };
+}
+
+/** The owner is demonstrably here, so they have not gone. */
+export function asPresent(membership: Membership): Membership {
+  const { ownerLeft: _gone, ...stays } = membership;
+  return stays;
+}
+
 /** Nobody is a collaborator on their own timeline — [P22]. */
 export class OwnerCannotBeCollaborator extends Error {
   constructor() {

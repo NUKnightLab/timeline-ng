@@ -590,6 +590,16 @@ thing that reaches somebody sitting in the editor, which is the whole complaint.
 `/membership` is what makes it true after a reload, and what a client that was offline reads when
 it comes back. Either alone leaves a hole the other covers.
 
+**[P39] Announced when the deletion commits, and withdrawn by the owner turning up.** Deleting a
+draft is undoable, and announcing at the click told the room something that had not happened: undo
+put the draft back for the owner and left everyone else looking at a timeline its owner had
+supposedly abandoned. So the announcement waits for the undo window to close — and because that
+window is a client's timer, which a closed tab or a second browser can outlive, the room also takes
+the owner connecting as proof they are here and withdraws the flag. That is not the inference [P38]
+forbids: that rule is against concluding *departure* from silence, and this is the opposite
+direction, from evidence rather than from its absence. The pair round-trips, so a room its owner
+left and returned to is indistinguishable from one they never left.
+
 **[P38] The owner's client announces it; the server does not infer it.** No heartbeat, no
 last-seen. An absent owner is not a departed one — they closed a laptop — and a room that decides
 this for itself will get it wrong for somebody on a plane. The cost is that an owner who deletes a
@@ -687,6 +697,8 @@ no worse than before Stage 7, but silently so.
 - [P34] An ownerless room keeps running for the people already in it.
 - [P35] Nobody is promoted to owner — each collaborator forks instead.
 - [P38] Departure is announced by the owner's client, never inferred from silence.
+- [P39] Announced when the deletion commits, not when it is clicked, and withdrawn by the owner
+  reconnecting.
 - [P22] The owner is not a collaborator.
 - [P23] Connections are authorized by capability, not by identity — what keeps [A3] cheap.
 - [P24] Phase 2 retention: promoted drafts live, abandoned ones warn at 12 months, purge at 18.

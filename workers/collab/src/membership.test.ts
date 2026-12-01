@@ -4,6 +4,8 @@ import {
   withCollaborator,
   withoutCollaborator,
   OwnerCannotBeCollaborator,
+  asDeparted,
+  asPresent,
   type Membership,
 } from './membership.ts';
 
@@ -123,5 +125,30 @@ describe('after the owner leaves', () => {
     // it, and a room with no `owner` at all would be an unpromoted draft.
     expect(left.owner).toBe(OWNER);
     expect(capabilitiesFor(left, OWNER).publish).toBe(true);
+  });
+});
+
+describe('leaving and coming back', () => {
+  const promoted: Membership = { owner: OWNER, collaborators: { [FRIEND]: 'write' } };
+
+  it('round-trips, so an undone deletion leaves no trace', () => {
+    expect(asPresent(asDeparted(promoted))).toEqual(promoted);
+  });
+
+  it('tolerates being told twice, in either direction', () => {
+    expect(asDeparted(asDeparted(promoted))).toEqual(asDeparted(promoted));
+    expect(asPresent(promoted)).toEqual(promoted);
+  });
+
+  it("changes nobody's capabilities, in either direction", () => {
+    for (const who of [OWNER, FRIEND, STRANGER]) {
+      expect(capabilitiesFor(asDeparted(promoted), who)).toEqual(capabilitiesFor(promoted, who));
+      expect(capabilitiesFor(asPresent(asDeparted(promoted)), who)).toEqual(capabilitiesFor(promoted, who));
+    }
+  });
+
+  it('keeps the collaborator list intact across both', () => {
+    expect(asDeparted(promoted).collaborators).toEqual(promoted.collaborators);
+    expect(asPresent(asDeparted(promoted)).collaborators).toEqual(promoted.collaborators);
   });
 });
