@@ -88,6 +88,17 @@
    * exists for. Neither alone covers both.
    */
   let collabOwnerLeft = $state(false);
+  /** A room kept only as a place to read media from, after leaving it. */
+  let mediaFrom = $state<string | null>(null);
+  /**
+   * Where this draft's images are read from, which outlives being in the room.
+   *
+   * A blob is not readable from a repo until a record references it ([A6]), so
+   * a copy taken out of a room cannot show its own pictures from the account
+   * it was lifted into — not until it is published. Until then the room is the
+   * only place they can be seen.
+   */
+  const mediaRoom = $derived(collabId ?? mediaFrom);
   let _unwatchRoom: (() => void) | null = null;
 
   /**
@@ -567,6 +578,7 @@
      * different internal keys and would merge to every slide twice.
      */
     collabId = summary?.collabId ?? null;
+    mediaFrom = summary?.mediaFrom ?? null;
     collaborators = {};
     collabIsOwner = null;
     collabOwner = null;
@@ -612,25 +624,22 @@
    * downstream is a special case: the document is owned, the Publish button
    * is the ordinary one, and media resolves from this account's repo.
    *
-   * The media has to cross first, and this is the moment — afterwards the
-   * room is no longer this draft's to ask. Blobs uploaded with nothing yet
-   * referencing them are swept by a PDS eventually, so a copy left unpublished
-   * for a long time can still lose them; publishing promptly is the answer,
-   * and is what anybody doing this is about to do.
+   * The media does *not* cross here, which is the correction to the first
+   * version of this: it lifted the bytes into this account's repo and the
+   * images went blank, because a blob is not readable from a repo until a
+   * record references it ([A6], and the header of `mediaUpload.svelte.ts`
+   * says so about the owner's own uploads). Lifting early produces a copy
+   * whose pictures nothing can show until it is published.
+   *
+   * So the copy keeps the room's address as a place to read from, and the
+   * bytes move at publish, exactly as they do for the owner. Until then the
+   * room is the only place those images exist in readable form — which is
+   * also the reason [P34] keeps an ownerless room running.
    */
   async function forkDeletedTimeline() {
     if (!collabId || !docId) return;
     const room = collabId;
     const id = docId;
-    publishStatus = 'Making a copy…';
-    publishTone = 'ok';
-    try {
-      await liftRoomMediaIntoRepo(timeline, room);
-    } catch (cause) {
-      publishStatus = cause instanceof Error ? cause.message : String(cause);
-      publishTone = 'warn';
-      return;
-    }
 
     collab?.destroy();
     collab = null;
@@ -650,6 +659,7 @@
     tldoc.ownsRecord = true;
     tldoc.setAtUri(null);
     detachDraftFromRoom(id);
+    mediaFrom = room;
     drafts = listDrafts();
 
     publishStatus = '';
@@ -1336,6 +1346,7 @@
     collabError = null;
     collabNeedsAuth = false;
     collabId = null;
+    mediaFrom = null;
     collaborators = {};
     collabIsOwner = null;
     membershipReady = null;
@@ -1691,9 +1702,9 @@
      * Nothing is rewritten: both sides name media by the hash of its bytes
      * ([P12]), so the re-upload lands on the CID the record already carries.
      */
-    if (collabId) {
+    if (mediaRoom) {
       try {
-        await liftRoomMediaIntoRepo(timelineToPublish, collabId);
+        await liftRoomMediaIntoRepo(timelineToPublish, mediaRoom);
       } catch (cause) {
         publishStatus = cause instanceof Error ? cause.message : String(cause);
         publishTone = 'warn';
@@ -1831,6 +1842,7 @@
     collabEnabled={collabAvailable()}
     {collabId}
     {collaborators}
+    {mediaRoom}
     {collabOwner}
     {collabOwnerLeft}
     canInvite={collabIsOwner === true}

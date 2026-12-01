@@ -348,6 +348,37 @@ describe('detachDraftFromRoom', () => {
     expect(entry?.clean).toBe(false);
   });
 
+  // The bug this closes: a copy taken out of a room showed no images. Lifting
+  // the bytes into the new account first did not help — a blob is not readable
+  // from a repo until a record references it — so the room stays readable
+  // until the copy is published.
+  it('keeps the room as a place to read media from', () => {
+    const id = newDocId();
+    noteDraft({ id, title: 'Shared', collabId: 'room-abc' });
+
+    detachDraftFromRoom(id);
+
+    const entry = listDrafts().find((d) => d.id === id);
+    expect(entry?.collabId).toBeUndefined();
+    expect(entry?.mediaFrom).toBe('room-abc');
+  });
+
+  it('survives a routine write, like every other thing a caller may not know', () => {
+    const id = newDocId();
+    noteDraft({ id, title: 'Shared', collabId: 'room-abc' });
+    detachDraftFromRoom(id);
+
+    noteDraft({ id, title: 'Shared, retitled' });
+    expect(listDrafts().find((d) => d.id === id)?.mediaFrom).toBe('room-abc');
+  });
+
+  it('records nothing to read from when there was no room', () => {
+    const id = newDocId();
+    noteDraft({ id, title: 'Solo' });
+    detachDraftFromRoom(id);
+    expect(listDrafts().find((d) => d.id === id)?.mediaFrom).toBeUndefined();
+  });
+
   it('keeps the draft, its title and its place in the list', () => {
     const id = newDocId();
     noteDraft({ id, title: 'Keep me', collabId: 'room-abc', editedAt: '2026-06-01T00:00:00.000Z' });

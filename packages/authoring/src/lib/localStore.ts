@@ -85,6 +85,17 @@ export interface DraftSummary {
    */
   ownerDid?: string;
   /**
+   * The room this draft's media is still read from, after leaving it.
+   *
+   * Not the same as being in the room: this draft is nobody's but its
+   * author's, and `collabId` is gone. What survives is a read, and it has to,
+   * because a blob is not readable from a repo until a record references it
+   * ([A6]). Between taking a copy and publishing it, the room is the only
+   * place those images can be seen — so the copy keeps the address, and
+   * publishing lifts the bytes across exactly as the owner's own publish does.
+   */
+  mediaFrom?: string;
+  /**
    * The id this timeline was promoted under, once it has been.
    *
    * Its presence is what "this timeline is shared" means locally: the room to
@@ -168,6 +179,8 @@ export function noteDraft(summary: Omit<DraftSummary, 'editedAt'> & { editedAt?:
   if (ownerHandle) entry.ownerHandle = ownerHandle;
   const ownerDid = summary.ownerDid ?? existing?.ownerDid;
   if (ownerDid) entry.ownerDid = ownerDid;
+  const mediaFrom = summary.mediaFrom ?? existing?.mediaFrom;
+  if (mediaFrom) entry.mediaFrom = mediaFrom;
   // Provenance survives a caller that does not know about it. Most writers of
   // this index are routine — going home, autosaving a title — and rebuilding
   // the entry from scratch each time would quietly strip a fork's ancestor,
@@ -202,7 +215,9 @@ export function detachDraftFromRoom(id: string): void {
   const entry = index.find((d) => d.id === id);
   if (!entry) return;
   const { collabId, atUri, baseCid, ownerHandle, ownerDid, ...kept } = entry;
-  writeIndex(index.map((d) => (d.id === id ? { ...kept, clean: false } : d)));
+  // The room's address stays, as a source for media and nothing else.
+  const detached: DraftSummary = { ...kept, clean: false, ...(collabId ? { mediaFrom: collabId } : {}) };
+  writeIndex(index.map((d) => (d.id === id ? detached : d)));
 }
 
 /** The document itself, with no opinion about the index. */
