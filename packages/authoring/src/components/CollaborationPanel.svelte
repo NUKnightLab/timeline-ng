@@ -26,6 +26,8 @@
      * than reporting the data structure.
      */
     owner?: string | null;
+    /** The owner has deleted their copy and gone — Stage 7. */
+    ownerLeft?: boolean;
     /** Whether this account may change the list. The owner, and only them. */
     canInvite?: boolean;
     /** The link that gets an invited person into this room, once promoted. */
@@ -34,7 +36,7 @@
     oncollaborators: (collaborators: Record<string, Role>) => void;
   }
 
-  let { collabId, collaborators, owner = null, canInvite = false, inviteUrl = null, onpromoted, oncollaborators }: Props = $props();
+  let { collabId, collaborators, ownerLeft = false, owner = null, canInvite = false, inviteUrl = null, onpromoted, oncollaborators }: Props = $props();
 
   const auth = $derived(getAuthState());
   const signedIn = $derived(auth.status === 'signed-in');
@@ -197,7 +199,13 @@
       {#if owner}
         <li class="collab__row">
           <span class="collab__did" title={owner}>{shown(owner)}</span>
-          <span class="collab__role">Owner</span>
+          <!--
+            The sheet listed the owner exactly as before while a banner above
+            it said they had deleted the timeline. Both were true of what they
+            described and together they read as a contradiction, which is what
+            sent Stage 7's [P33] back to be struck.
+          -->
+          <span class="collab__role">{ownerLeft ? 'Owner · has left' : 'Owner'}</span>
         </li>
       {/if}
       {#each Object.entries(collaborators) as [did, theirRole] (did)}

@@ -165,6 +165,7 @@ export class DraftRoom implements DurableObject {
     const media = /\/media\/([a-z2-7]+)$/.exec(url.pathname);
     if (media) return this.#serveMedia(did, media[1]);
     if (url.pathname.endsWith('/collaborators')) return this.#manageCollaborators(request, did);
+    if (url.pathname.endsWith('/leave')) return this.#leave(did);
 
     if (request.headers.get('Upgrade') !== 'websocket') {
       return new Response('Expected a WebSocket upgrade.', { status: 426 });
@@ -378,7 +379,74 @@ export class DraftRoom implements DurableObject {
     const membership = await this.#membership();
     const can = capabilitiesFor(membership, did);
     if (!can.read) return new Response('Not a collaborator on this draft.', { status: 403 });
-    return Response.json({ owner: membership!.owner, collaborators: membership!.collaborators, can });
+    return Response.json({
+      owner: membership!.owner,
+      collaborators: membership!.collaborators,
+      ownerLeft: membership!.ownerLeft === true,
+      can,
+    });
+  }
+
+  /**
+   * The owner says they have gone — Stage 7.
+   *
+   * Announced by their client, never inferred from silence ([P38]): an absent
+   * owner is not a departed one, and a room that decides this for itself gets
+   * it wrong for somebody who shut a laptop. Both of the owner's delete paths
+   * call this, because both take their local copy with them and neither
+   * leaves a way back in ([P33a]).
+   *
+   * Idempotent, and it does not close anything. The room goes on serving the
+   * people in it ([P34]); what changes is that it can now say why nobody will
+   * ever publish from it.
+   */
+  async #leave(did: string): Promise<Response> {
+    const membership = await this.#membership();
+    // The owner's privilege, and only theirs — a collaborator leaving is
+    // removing themselves from the list, which is a different thing and not
+    // Phase 2's.
+    if (!membership || did !== membership.owner) {
+      return new Response('Only the owner may leave a draft.', { status: 403 });
+    }
+    if (membership.ownerLeft) return Response.json({ ok: true });
+
+    await this.ctx.storage.put(MEMBERSHIP_KEY, { ...membership, ownerLeft: true });
+    await this.#announceOwnerLeft();
+    return Response.json({ ok: true });
+  }
+
+  /**
+   * Put the departure in the document, which is how open editors hear it.
+   *
+   * The alternative was a message of our own invention alongside the Yjs
+   * protocol, which would need a second channel on both sides and would not
+   * survive a client that was offline when it was sent. A key in the document
+   * syncs to everyone by the mechanism already there, persists with it, and is
+   * read by a client reconnecting a week later with no catch-up logic.
+   *
+   * Its own top-level map rather than the document's `meta`: `meta` holds the
+   * record facts that are the owner's to write ([P28]), and this is the
+   * server's. Nothing in TimelineDoc reads this map, so it is inert to
+   * everything but the one component that asks.
+   */
+  async #announceOwnerLeft(): Promise<void> {
+    const doc = await this.#doc();
+    const changes: Uint8Array[] = [];
+    const onUpdate = (update: Uint8Array) => { changes.push(update); };
+    doc.on('update', onUpdate);
+    try {
+      doc.getMap('room').set('ownerLeft', true);
+    } finally {
+      doc.off('update', onUpdate);
+    }
+    if (!changes.length) return;
+
+    const update = changes.length === 1 ? changes[0] : Y.mergeUpdates(changes);
+    const encoder = encoding.createEncoder();
+    encoding.writeVarUint(encoder, MESSAGE_SYNC);
+    syncProtocol.writeUpdate(encoder, update);
+    this.#broadcast(encoding.toUint8Array(encoder), null);
+    await this.#persist(update);
   }
 
   /**
@@ -459,8 +527,8 @@ export class DraftRoom implements DurableObject {
     ws.close(code === 1006 ? 1000 : code, reason);
   }
 
-  /** Send to every socket except the one it came from. */
-  #broadcast(message: Uint8Array, from: WebSocket): void {
+  /** Send to every socket except the one it came from, if it came from one. */
+  #broadcast(message: Uint8Array, from: WebSocket | null): void {
     for (const socket of this.ctx.getWebSockets()) {
       if (socket === from) continue;
       try {

@@ -28,6 +28,18 @@ export interface Membership {
   owner: string;
   /** Everyone invited since, by DID. Empty is normal and must work — [P6]. */
   collaborators: Record<string, Role>;
+  /**
+   * The owner has deleted their copy and gone — Stage 7, [P36].
+   *
+   * Deliberately not an input to `capabilitiesFor`. The room keeps running
+   * for the people in it ([P34]) and nobody is promoted ([P35]), so no
+   * capability changes: `publish` was the owner's alone and stays unheld.
+   * What this is for is the clients, which otherwise have no way to say why
+   * the timeline they are editing can never be published.
+   *
+   * Absent on every room promoted before Stage 7, which reads as false.
+   */
+  ownerLeft?: boolean;
 }
 
 /**

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import type { TLEvent, TLTimeline, TLSettings } from '@knight-lab/timeline-ng-core';
   import { toTL3CSV, assignSlideIds } from '@knight-lab/timeline-ng-core';
   import { getAuthState, publishTimeline, signOut, uploadBlob, blobUrl, extractCid, listTimelines, getTimeline } from './lib/atproto.svelte.ts';
@@ -7,6 +7,7 @@
   import { generatePoster } from './lib/poster.ts';
   import CollabInviteView from './components/CollabInviteView.svelte';
   import { collabRoom, attachCollab, forgetCollabRoom, CollabUnavailable, type CollabSession } from './lib/collabSession.ts';
+  import { leaveRoom } from './lib/collabApi.ts';
   import { collabAvailable, membership as fetchMembership } from './lib/collabApi.ts';
   import { liftRoomMediaIntoRepo } from './lib/mediaUpload.svelte.ts';
   import { handleForDid, recordExists } from './lib/atproto.svelte.ts';
@@ -78,6 +79,31 @@
   let collabIsOwner = $state<boolean | null>(null);
   /** The DID that owns the room. Shown in the list; never an entry in it ([P22]). */
   let collabOwner = $state<string | null>(null);
+  /**
+   * The owner has gone — Stage 7.
+   *
+   * Read from two places that answer at different times. `/membership` is
+   * right on open and after a reload; the document's `room` map is what
+   * arrives while somebody is sitting in the editor, which is the case this
+   * exists for. Neither alone covers both.
+   */
+  let collabOwnerLeft = $state(false);
+  let _unwatchRoom: (() => void) | null = null;
+
+  /**
+   * Follow the room's own state in the document.
+   *
+   * Its own map, written by the server: nothing in TimelineDoc reads it, so it
+   * rides along with the sync already happening and costs no second channel.
+   */
+  function watchRoomState() {
+    _unwatchRoom?.();
+    const map = tldoc.doc.getMap('room');
+    const read = () => { collabOwnerLeft = map.get('ownerLeft') === true; };
+    read();
+    map.observe(read);
+    _unwatchRoom = () => map.unobserve(read);
+  }
 
   /*
    * Keep the document's view of ownership in step with the server's.
@@ -166,6 +192,9 @@
       collaborators = m.collaborators;
       collabOwner = m.owner;
       collabIsOwner = m.can.publish;
+      // Or-ed, never assigned: the document may already have told us, and a
+      // membership reply that predates the departure must not take it back.
+      if (m.ownerLeft) collabOwnerLeft = true;
       // Name the owner on the home row rather than "another account". That
       // was a gap, not a precaution: nothing knew whose it was until the room
       // could be asked.
@@ -536,11 +565,13 @@
     collabIsOwner = null;
     collabOwner = null;
     membershipReady = null;
+    collabOwnerLeft = false;
     collabGeneration += 1;
     if (collabId) void ensureMembership(collabId);
     collabError = null;
     collabNeedsAuth = false;
     if (collabId) {
+      watchRoomState();
       void attachCollab(tldoc.doc, collabId)
         .then((session) => (collab = session))
         .catch((cause) => {
@@ -620,6 +651,23 @@
     syncNote = 'This is your own copy now, and nothing is published from it yet. Publishing puts it in your account, under your name.';
   }
 
+  /**
+   * Say that the owner has gone, as soon as anything knows it.
+   *
+   * An effect rather than a line in `checkPublished`, because the two cases
+   * arrive differently: a deleted *record* is found by asking, and a departure
+   * is pushed into the document while somebody is typing. Only the owner's
+   * absence is worth saying — the owner themselves never sees this — and
+   * `collabIsOwner === false` is the test, since null still means unknown.
+   */
+  $effect(() => {
+    if (!collabOwnerLeft || collabIsOwner !== false) return;
+    const whose = untrack(() => drafts.find((d) => d.id === docId)?.ownerHandle);
+    syncNote = `${whose ? `“${whose}”` : 'The owner'} has deleted their copy and left this timeline. `
+      + 'It stays in your list and you can keep editing it with anyone else here, but nobody can publish it now.';
+    syncTone = 'alarm';
+  });
+
   // ── Reconciling with the published record ─────────────────────────────────────
 
   /**
@@ -635,7 +683,9 @@
    * of the question.
    */
   async function checkPublished(occasion: 'open' | 'publish'): Promise<'clear' | 'asked'> {
-    syncTone = 'info';
+    // A departure outranks anything this function has to report, and is the
+    // one note it does not own: clearing the tone here would wipe it.
+    if (!collabOwnerLeft) syncTone = 'info';
     const uri = tldoc.atUri;
     if (!uri) return 'clear';
 
@@ -670,6 +720,9 @@
       // verdict written then would be about a draft nobody is looking at.
       if (gen !== collabGeneration) return 'clear';
       if (collabIsOwner === false) {
+        // Already said, and better: the room told us why, not just that the
+        // record is missing.
+        if (collabOwnerLeft) return 'clear';
         // Deleting the published record does not touch the room, so nothing
         // tells a collaborator it happened: their draft stays editable, their
         // room stays live, and the owner's own "no longer in your account"
@@ -1201,8 +1254,10 @@
         collabIsOwner = null;
         collabOwner = null;
         membershipReady = null;
+        collabOwnerLeft = false;
         collabGeneration += 1;
         try {
+          watchRoomState();
           collab = await attachCollab(tldoc.doc, room);
           await keepJoinedRoom(room);
         } catch (cause) {
@@ -1266,6 +1321,9 @@
     collaborators = {};
     collabIsOwner = null;
     membershipReady = null;
+    collabOwnerLeft = false;
+    _unwatchRoom?.();
+    _unwatchRoom = null;
     collabGeneration += 1;
     view = 'home';
   }
@@ -1406,6 +1464,12 @@
     // A second delete while a card is up commits the first rather than losing
     // track of it: one card, one offer.
     commitDeletedDrafts();
+    // Both delete paths take the owner's local copy with them and leave no way
+    // back in, so both are departures ([P33a]). The server refuses this from
+    // anyone but the owner, which is why it can be sent without asking first;
+    // the deletion has already happened, so nothing waits on it or reports it.
+    const leavingRoom = drafts.find((d) => d.id === id)?.collabId;
+    if (leavingRoom) void leaveRoom(leavingRoom).catch(() => {});
     // The deleted draft may still be what a reload would reopen, and reopening
     // it is how it comes back: the editor writes the index on the way out.
     // Undo restores the entry, not this, which is right — the card is on the
@@ -1724,6 +1788,8 @@
       // the next reload reopens. This path is the published-timeline delete,
       // which takes the local copy with it and offers no undo.
       if (sessionStorage.getItem(CURRENT_DOC_KEY) === id) sessionStorage.removeItem(CURRENT_DOC_KEY);
+      const room = drafts.find((d) => d.id === id)?.collabId;
+      if (room) void leaveRoom(room).catch(() => {});
       void forgetDraftWithForks(id).then(() => { drafts = listDrafts(); });
     }}
     onnew={handleNew}
@@ -1740,6 +1806,7 @@
     {collabId}
     {collaborators}
     {collabOwner}
+    {collabOwnerLeft}
     canInvite={collabIsOwner === true}
     {collabInviteUrl}
     onpromoted={handlePromoted}

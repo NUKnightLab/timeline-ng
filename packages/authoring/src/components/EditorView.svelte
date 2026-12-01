@@ -65,6 +65,8 @@
     collaborators?: Record<string, 'write' | 'read'>;
     /** Who owns the room, for the list. Not a collaborator — [P22]. */
     collabOwner?: string | null;
+    /** The owner has deleted their copy and gone — Stage 7. */
+    collabOwnerLeft?: boolean;
     /** Whether this account may change who can edit. The owner, and only them. */
     canInvite?: boolean;
     /** The link that gets an invited person into this room. */
@@ -125,7 +127,7 @@
   let {
     timelineTitle, titleEvent, entries, selectedId, selectedEvent, isEditingTitle,
     timeline, atUri, pdsClean, publishStatus, publishTone = 'ok', syncNote = null, syncTone = 'info', collabError = null, collabNeedsAuth = false, onreauthorize,
-    collabEnabled = false, collabId = null, collaborators = {}, collabOwner = null, canInvite = false, collabInviteUrl = null, onpromoted, oncollaborators, ondismissnote, onforkdeleted,
+    collabEnabled = false, collabId = null, collaborators = {}, collabOwner = null, collabOwnerLeft = false, canInvite = false, collabInviteUrl = null, onpromoted, oncollaborators, ondismissnote, onforkdeleted,
     onreviewincoming = null,
     forkCount = 0, settledForkCount = 0, onreviewfork, onforgetsettledforks,
     isFork = false, forkParentTitle = null, onresolvefork,
@@ -745,6 +747,7 @@
         {collabId}
         {collaborators}
         owner={collabOwner}
+        ownerLeft={collabOwnerLeft}
         {canInvite}
         inviteUrl={collabInviteUrl}
         onpromoted={(id, owner) => { onpromoted?.(id, owner); }}

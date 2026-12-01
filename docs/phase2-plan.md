@@ -538,7 +538,7 @@ this one constant", which is exactly how a seam goes.
 Yjs awareness, which the provider gives us. Last because it is the only stage that is purely
 additive, and the first thing to cut if Stages 0–5 run long.
 
-### Stage 7 — when the owner leaves
+### Stage 7 — when the owner leaves ✅ built 2026-12-01
 
 Added 2026-12-01, from testing. Not in the original plan, and it should have been: every stage
 above describes a room with an owner in it, and nothing says what the room is when there is not
@@ -595,9 +595,14 @@ last-seen. An absent owner is not a departed one — they closed a laptop — an
 this for itself will get it wrong for somebody on a plane. The cost is that an owner who deletes a
 draft from a browser that is offline never tells the room, which [A7] is partly about.
 
-What this leaves for the owner's own side: the draft-delete path has no confirmation at all today,
-only an undo card. That card is the natural place to say who else is affected — it is already the
-"are you sure" moment and already on screen.
+Still to do on the owner's own side: the draft-delete path has no confirmation at all, only an undo
+card. That card is the natural place to say who else is affected — it is already the "are you sure"
+moment and already on screen. The published-delete path got its warning on 2026-12-01; this one did
+not, and it is the common case.
+
+Also unbuilt: the owner's client announces the departure over the network, and a browser that is
+offline when it deletes never gets to. The room then has an owner it will never hear from again —
+no worse than before Stage 7, but silently so.
 
 ---
 

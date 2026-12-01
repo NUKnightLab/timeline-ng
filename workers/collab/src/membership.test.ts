@@ -90,3 +90,38 @@ describe('changing the collaborator list', () => {
     expect(() => withCollaborator(promoted, OWNER, 'read')).toThrow(OwnerCannotBeCollaborator);
   });
 });
+
+/**
+ * Stage 7, [P36]. The flag says why a room can never be published from; it is
+ * not an access-control change, and these pin that it stays out of the rules.
+ */
+describe('after the owner leaves', () => {
+  const promoted: Membership = { owner: OWNER, collaborators: { [FRIEND]: 'write' } };
+  const left: Membership = { ...promoted, ownerLeft: true };
+
+  it('leaves every collaborator exactly as they were', () => {
+    expect(capabilitiesFor(left, FRIEND)).toEqual(capabilitiesFor(promoted, FRIEND));
+  });
+
+  // [P34]: the room keeps running for the people in it. Closing it would let
+  // an owner destroy other people's working copies by tidying their own list.
+  it('keeps the room readable and writable', () => {
+    expect(capabilitiesFor(left, FRIEND).read).toBe(true);
+    expect(capabilitiesFor(left, FRIEND).write).toBe(true);
+  });
+
+  // [P35]: nobody is promoted, so nobody gains the right to publish. Each
+  // collaborator takes their own copy instead.
+  it('gives nobody the right to publish', () => {
+    expect(capabilitiesFor(left, FRIEND).publish).toBe(false);
+    expect(capabilitiesFor(left, FRIEND).invite).toBe(false);
+    expect(capabilitiesFor(left, STRANGER).read).toBe(false);
+  });
+
+  it('still describes the departed owner as the owner', () => {
+    // Ownership is a field, not a capability ([P22]); leaving does not vacate
+    // it, and a room with no `owner` at all would be an unpromoted draft.
+    expect(left.owner).toBe(OWNER);
+    expect(capabilitiesFor(left, OWNER).publish).toBe(true);
+  });
+});

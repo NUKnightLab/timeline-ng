@@ -130,6 +130,8 @@ export interface Capabilities {
 export interface Membership {
   owner: string;
   collaborators: Record<string, Role>;
+  /** The owner has deleted their copy and gone — Stage 7. */
+  ownerLeft: boolean;
   /** What the signed-in account may do here. */
   can: Capabilities;
 }
@@ -146,6 +148,20 @@ export async function membership(collabId: string): Promise<Membership> {
   const response = await authorized(`/draft/${collabId}/membership`, {});
   if (!response.ok) await refuse(response);
   return (await response.json()) as Membership;
+}
+
+/**
+ * Tell the room its owner has gone.
+ *
+ * Called from both of the owner's delete paths, because both take their local
+ * copy with them and neither leaves a way back in. Nothing downstream depends
+ * on it succeeding — the deletion the author asked for has already happened,
+ * and failing here means collaborators find out later rather than now — so
+ * callers do not wait on it and do not report it.
+ */
+export async function leaveRoom(collabId: string): Promise<void> {
+  const response = await authorized(`/draft/${collabId}/leave`, {});
+  if (!response.ok) await refuse(response);
 }
 
 export interface Promotion {
