@@ -107,10 +107,16 @@
    * Its own map, written by the server: nothing in TimelineDoc reads it, so it
    * rides along with the sync already happening and costs no second channel.
    */
-  function watchRoomState() {
+  function watchRoomState(room: string) {
     _unwatchRoom?.();
     const map = tldoc.doc.getMap('room');
-    const read = () => { collabOwnerLeft = map.get('ownerLeft') === true; };
+    // Only this room's word about itself. A document outlives its room — a
+    // copy taken out of one and promoted starts a new room carrying the old
+    // one's state — so an unstamped or differently stamped value is about
+    // somewhere else and says nothing here.
+    const read = () => {
+      collabOwnerLeft = map.get('room') === room && map.get('ownerLeft') === true;
+    };
     read();
     map.observe(read);
     _unwatchRoom = () => map.unobserve(read);
@@ -589,7 +595,7 @@
     collabError = null;
     collabNeedsAuth = false;
     if (collabId) {
-      watchRoomState();
+      watchRoomState(collabId);
       void attachCollab(tldoc.doc, collabId)
         .then((session) => (collab = session))
         .catch((cause) => {
@@ -658,6 +664,9 @@
     // another account's repo.
     tldoc.ownsRecord = true;
     tldoc.setAtUri(null);
+    // The stamp makes stale state harmless; clearing it keeps the document
+    // from carrying a claim about a room it is no longer in at all.
+    tldoc.doc.getMap('room').clear();
     detachDraftFromRoom(id);
     mediaFrom = room;
     drafts = listDrafts();
@@ -1285,7 +1294,7 @@
         collabOwnerLeft = false;
         collabGeneration += 1;
         try {
-          watchRoomState();
+          watchRoomState(room);
           collab = await attachCollab(tldoc.doc, room);
           await keepJoinedRoom(room);
         } catch (cause) {

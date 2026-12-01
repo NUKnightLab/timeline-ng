@@ -161,13 +161,21 @@ export class DraftRoom implements DurableObject {
     if (!did) return new Response('Unauthenticated.', { status: 401 });
 
     const url = new URL(request.url);
+    /*
+     * This room's name, as its clients know it.
+     *
+     * The object does not otherwise need it — a Durable Object is addressed
+     * by id, not by name — but what it writes into the document does, because
+     * a document is portable and a room is not. See `#announceOwnerLeft`.
+     */
+    const room = /^\/draft\/([A-Za-z0-9_-]{1,128})/.exec(url.pathname)?.[1] ?? '';
     if (url.pathname.endsWith('/promote')) return this.#promote(did);
     if (url.pathname.endsWith('/membership')) return this.#describe(did);
     if (url.pathname.endsWith('/media')) return this.#storeMedia(request, did);
     const media = /\/media\/([a-z2-7]+)$/.exec(url.pathname);
     if (media) return this.#serveMedia(did, media[1]);
     if (url.pathname.endsWith('/collaborators')) return this.#manageCollaborators(request, did);
-    if (url.pathname.endsWith('/leave')) return this.#leave(did);
+    if (url.pathname.endsWith('/leave')) return this.#leave(did, room);
 
     if (request.headers.get('Upgrade') !== 'websocket') {
       return new Response('Expected a WebSocket upgrade.', { status: 426 });
@@ -185,7 +193,7 @@ export class DraftRoom implements DurableObject {
     // forbids: that rule is against concluding *departure* from silence.
     // An undone deletion arrives here, and so does an owner who announced and
     // then came back.
-    if (can.publish) await this.#ownerIsHere();
+    if (can.publish) await this.#ownerIsHere(room);
 
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
@@ -410,7 +418,7 @@ export class DraftRoom implements DurableObject {
    * people in it ([P34]); what changes is that it can now say why nobody will
    * ever publish from it.
    */
-  async #leave(did: string): Promise<Response> {
+  async #leave(did: string, room: string): Promise<Response> {
     const membership = await this.#membership();
     // The owner's privilege, and only theirs — a collaborator leaving is
     // removing themselves from the list, which is a different thing and not
@@ -421,7 +429,7 @@ export class DraftRoom implements DurableObject {
     if (membership.ownerLeft) return Response.json({ ok: true });
 
     await this.ctx.storage.put(MEMBERSHIP_KEY, asDeparted(membership));
-    await this.#announceOwnerLeft(true);
+    await this.#announceOwnerLeft(true, room);
     return Response.json({ ok: true });
   }
 
@@ -434,11 +442,11 @@ export class DraftRoom implements DurableObject {
    * both leave the room believing something the owner would contradict by
    * walking in. This is the contradiction, taken at face value.
    */
-  async #ownerIsHere(): Promise<void> {
+  async #ownerIsHere(room: string): Promise<void> {
     const membership = await this.#membership();
     if (!membership?.ownerLeft) return;
     await this.ctx.storage.put(MEMBERSHIP_KEY, asPresent(membership));
-    await this.#announceOwnerLeft(false);
+    await this.#announceOwnerLeft(false, room);
   }
 
   /**
@@ -455,7 +463,7 @@ export class DraftRoom implements DurableObject {
    * server's. Nothing in TimelineDoc reads this map, so it is inert to
    * everything but the one component that asks.
    */
-  async #announceOwnerLeft(left: boolean): Promise<void> {
+  async #announceOwnerLeft(left: boolean, room: string): Promise<void> {
     const doc = await this.#doc();
     const changes: Uint8Array[] = [];
     const onUpdate = (update: Uint8Array) => { changes.push(update); };
@@ -463,7 +471,16 @@ export class DraftRoom implements DurableObject {
     try {
       // Set to false rather than deleted, so a client holding `true` is told
       // the new value instead of being left with the old one by omission.
-      doc.getMap('room').set('ownerLeft', left);
+      //
+      // Stamped with which room it is about, because a document outlives its
+      // room: a collaborator who takes their own copy keeps the whole
+      // document, history and all, and promoting that copy starts a *new*
+      // room holding the old one's state. Without the stamp, everyone invited
+      // into the new room was told its owner had left — which had happened,
+      // to a different room, before they were there.
+      const state = doc.getMap('room');
+      state.set('room', room);
+      state.set('ownerLeft', left);
     } finally {
       doc.off('update', onUpdate);
     }

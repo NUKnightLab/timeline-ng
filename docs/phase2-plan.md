@@ -595,6 +595,14 @@ already belongs to the owner alone ([P22], [P9]); when the owner has gone, nobod
 `capabilitiesFor` says already by having no owner to match. The flag is what the *clients* read to
 explain themselves. Keeping it out of the rules keeps Stage 2's table true.
 
+**[P37a] What the document says about a room is stamped with which room.** Found by testing: Bob
+took his own copy of Alice's timeline, promoted it, and invited her — and she was told the owner had
+left. Which had happened, to a different room, before she was there. A copy keeps the whole
+document, history included, so room state written into it travels to every room that document is
+ever in. Stamping it means a value about somewhere else says nothing here, which is the only version
+that survives a document being copied by a mechanism that does not know about it. Clearing the map
+when a copy leaves is tidiness on top, not the fix.
+
 **[P37] Told twice: on `/membership`, and pushed to open sockets.** The pushed message is the only
 thing that reaches somebody sitting in the editor, which is the whole complaint. The field on
 `/membership` is what makes it true after a reload, and what a client that was offline reads when
@@ -711,6 +719,8 @@ no worse than before Stage 7, but silently so.
 - [P38] Departure is announced by the owner's client, never inferred from silence.
 - [P39] Announced when the deletion commits, not when it is clicked, and withdrawn by the owner
   reconnecting.
+- [P37a] Room state written into a document is stamped with the room, because documents are copied
+  and rooms are not.
 - [P22] The owner is not a collaborator.
 - [P23] Connections are authorized by capability, not by identity — what keeps [A3] cheap.
 - [P24] Phase 2 retention: promoted drafts live, abandoned ones warn at 12 months, purge at 18.
