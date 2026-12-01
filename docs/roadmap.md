@@ -494,6 +494,36 @@ record is unpublishing rather than revoking, which the owner has a separate
 lever for. It argues for wording that makes the act deliberate, which is what
 the button and the note after it do.
 
+**The never-published case is not covered at all, and it is the common one.**
+Found by testing on 2026-12-01. Everything above is about deleting a published
+*record*. Deleting a shared draft that was never published goes through an
+entirely different path — `handleDeleteDraft`, with its undo card, no confirm
+and no record anywhere — so Alice gets no warning, and Bob gets nothing,
+because `checkPublished` returns at its first line when there is no `atUri` to
+resolve. Bob keeps editing, keeps uploading media the room accepts, and cannot
+publish, because he does not own the room. The work is live, shared, and
+unpublishable by anyone.
+
+Underneath both cases is the same thing, now visible from two directions: **the
+room's lifecycle is tied to nothing.** Deleting the record does not touch it.
+Deleting the draft does not touch it. There is no owner-left state, so no
+client can be told about one. The three pieces this needs:
+
+- A server-side notion of the owner having gone, and a way for the owner's
+  client to say so when it deletes either the record or the draft.
+- Warning the owner in the draft-delete path, which today has no confirm at
+  all. Its undo card is the natural place: it is already the "are you sure"
+  moment, and it is already on screen.
+- Deciding what a room with no owner *is*. Letting it run means collaborators
+  keep a live session nobody can publish from. Promoting someone means
+  choosing who. Closing it means the owner can destroy other people's working
+  copies by tidying up their own list, which is the one outcome that is
+  clearly wrong.
+
+The fork makes this less urgent than it looks — a collaborator who can see
+that the owner has gone can already take the work — but only for the published
+case, which is the one where they can see it.
+
 One known hole: blobs lifted into a repo with nothing yet referencing them are
 swept by a PDS eventually, so a copy left unpublished for a long time can lose
 its images. Publishing promptly is the answer and is what anybody taking a

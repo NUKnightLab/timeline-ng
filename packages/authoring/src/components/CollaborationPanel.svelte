@@ -63,17 +63,28 @@
   let error = $state<string | null>(null);
   let handle = $state('');
 
+  let handleInput = $state<HTMLInputElement | null>(null);
+  let handleFocused = false;
+
   /**
    * Put the caret where the next thing will be typed.
    *
    * Opening this sheet is almost always the first half of inviting somebody,
-   * and the handle usually arrives by paste. Focus on mount rather than on a
-   * change, so re-rendering the list — which happens on every invite — does
-   * not snatch the caret back mid-word.
+   * and the handle usually arrives by paste.
+   *
+   * Once, not on every change: re-rendering the list happens on every invite
+   * and must not snatch the caret back mid-word. But not on mount either,
+   * which is what this used to do — arriving here by clicking "Invite
+   * collaborators" mounts the field while promotion is still in flight, so it
+   * is `disabled`, and focusing a disabled input does nothing. Waiting for it
+   * to be usable is the difference between the two ways in behaving alike.
    */
-  function focusOnOpen(node: HTMLInputElement) {
-    node.focus();
-  }
+  $effect(() => {
+    if (!handleInput) { handleFocused = false; return; }
+    if (busy || handleFocused) return;
+    handleFocused = true;
+    handleInput.focus();
+  });
   let copied = $state(false);
 
   /**
@@ -226,7 +237,7 @@
         bind:value={handle}
         placeholder="someone.bsky.social"
         disabled={busy}
-        use:focusOnOpen
+        bind:this={handleInput}
         onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); invite(); } }}
       />
       <select class="collab__select" bind:value={role} disabled={busy} aria-label="What they can do">

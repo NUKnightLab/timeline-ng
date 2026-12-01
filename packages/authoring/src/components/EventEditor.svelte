@@ -154,7 +154,10 @@
   const endDateToggleId = 'event-editor-end-date-toggle';
 
   // Media UX state
-  let mediaMode           = $state<'upload' | 'url' | 'browse'>(ev.media?.blobRef ? 'upload' : 'url');
+  // Upload for an empty slide: "add media" from a timeline you are building
+  // usually means a picture you have, and URL / Embed is one click away. The
+  // old default put the uploader behind a tab nobody had reason to look at.
+  let mediaMode           = $state<'upload' | 'url' | 'browse'>('upload');
   let editingMedia        = $state(false);
   let isDragOver          = $state(false);
   let mediaSourceUrl      = $state<string | undefined>(undefined);
@@ -543,7 +546,9 @@
     mediaCaption = next.media?.caption ?? '';
     mediaCredit  = next.media?.credit ?? '';
     mediaAlt     = next.media?.alt ?? '';
-    mediaMode    = next.media?.blobRef ? 'upload' : 'url';
+    // Same rule as the initial default: the tab that matches what is there,
+    // and Upload when there is nothing, rather than URL for both.
+    mediaMode    = next.media?.url && !next.media.blobRef ? 'url' : 'upload';
     prefillSuppressedFor = mediaUrl;
 
     bgColor           = next.background?.color ?? '';
@@ -2002,8 +2007,15 @@
   .media-input-card {
     overflow: hidden;
   }
+  /*
+   * Wrapping rather than clipping. The row is three labels and a button in a
+   * card that gets narrow with the window, and flex was shrinking the labels
+   * until "URL / Embed" read as "URL / Embe" — a tab whose name is cut off
+   * looks like a rendering fault, not a narrow window.
+   */
   .media-tabs {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     border-bottom: 1px solid #e0e0e0;
     background: #f7f7f7;
@@ -2017,6 +2029,8 @@
     flex-shrink: 0;
   }
   .media-tab {
+    flex: 0 0 auto;
+    white-space: nowrap;
     padding: 0.28rem 0.6rem;
     background: none;
     border: none;
