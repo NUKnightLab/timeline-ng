@@ -106,7 +106,8 @@ const ROOM_KEY = 'tl-collab-room';
  */
 export function collabRoom(search = window.location.search): string | null {
   if (!COLLAB_URL) return null;
-  let room = new URLSearchParams(search).get('collab');
+  const fromUrl = new URLSearchParams(search).get('collab');
+  let room = fromUrl;
   if (!room) {
     try {
       room = sessionStorage.getItem(ROOM_KEY);
@@ -123,7 +124,37 @@ export function collabRoom(search = window.location.search): string | null {
     // A browser that will not store this still works; it just cannot survive
     // a sign-in round trip, which is the thing the storage is for.
   }
+  if (fromUrl) stripRoomFromUrl();
   return room;
+}
+
+/**
+ * Take `?collab=` out of the address bar once it has been remembered.
+ *
+ * An invitation link is a one-time instruction — join this room — and leaving
+ * it in the URL turns it into a standing one. Reloading, and the back and
+ * forward buttons, all re-run the join; the invited browser already has a
+ * draft for the room by then, and any hiccup matching it to this one makes a
+ * second. That is how somebody ends up with four copies of one timeline and
+ * no way to tell which is which.
+ *
+ * It also makes leaving possible at all. The lookup above reads the URL
+ * before the stored room, so while the parameter is there `forgetCollabRoom`
+ * forgets something that is handed straight back on the next read.
+ *
+ * `replaceState` rather than `pushState`: the link and the stripped URL are
+ * the same place, and a back button that returns to the invitation would be
+ * the problem again with an extra step.
+ */
+function stripRoomFromUrl(): void {
+  try {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has('collab')) return;
+    url.searchParams.delete('collab');
+    window.history.replaceState(window.history.state, '', url.toString());
+  } catch {
+    // An environment without history is one where the parameter is harmless.
+  }
 }
 
 /** Forget the room, so leaving a collaboration session actually leaves it. */
@@ -133,6 +164,10 @@ export function forgetCollabRoom(): void {
   } catch {
     // Nothing was stored; nothing to forget.
   }
+  // Belt and braces: normally the parameter went at join time, but a session
+  // restored from a bookmarked invitation can still be carrying one, and
+  // leaving with it in place does not leave.
+  stripRoomFromUrl();
 }
 
 /**
