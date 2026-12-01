@@ -409,8 +409,9 @@ embed page.
 
 ### Collaboration, noticed while using it (2026-12-01)
 
-Three from Joe's first real session as two accounts. None is a defect; each is
-a judgement about how collaborating should feel, parked rather than guessed at.
+From Joe's first real sessions as two accounts. The first three are judgements
+about how collaborating should feel, parked rather than guessed at; the last
+two are defects, kept here with them because they were found the same way.
 
 **A collaborator may not know they are one.** Nothing on screen says "you are
 editing somebody else's timeline" — the absences do the telling: no Publish
@@ -431,3 +432,40 @@ log (§5, Phase 4) would need to answer.
 the account control to an avatar, clicking through to handle and sign-out. The
 alternative is an overflow menu for Preview/Share/Collaborate, which buries the
 thing this release is for. Neither is urgent while the audience is a pilot.
+
+Confirmed with a screenshot at a laptop width on 2026-12-01, and worse than
+"crowded": the back button is clipped to "← Ba" and the title field has shrunk
+to a few pixels, too small to read or edit. That part is a flex bug rather than
+a layout judgement — the row lets both shrink without a floor — and can be
+fixed on its own without settling the overflow-vs-avatar question. Doing so
+would hide the crowding at this width rather than resolve it, which is an
+argument for fixing it and an argument for not calling it done.
+
+**Deleting a shared timeline abandons the room silently.** Alice deletes a
+published timeline from her list; `deleteWholeTimeline` removes the record and
+her local draft, and nothing else happens. Bob keeps a live editable draft, a
+connected room, and a `meta.atUri` pointing at a record that no longer exists.
+Reloading does not help him: his own `listRecords` never contained Alice's
+record, so the "no longer in your account" state the owner gets cannot fire for
+a collaborator. What he gets instead is the ownership message — "belongs to
+alice.devnet.test … sign in as that account to publish changes to it" — which
+is now false in its particulars, since there is nothing left to publish changes
+to. Its second offer, publish this as a new timeline, happens to be exactly
+right.
+
+Three separable pieces, in the order they are worth doing:
+
+- *Warn the owner first.* The delete confirmation says nothing about
+  collaborators, and the code comment beside it ("the record is gone for
+  everyone") reads as an assumption that nobody else was holding it.
+  Prevention beats a good error message.
+- *Tell the collaborator.* Cheapest honest version: when a draft is
+  collaborative and owned by someone else, resolve `meta.atUri` on open; a
+  404 means deleted, and the message should say so and offer the fork. This
+  also covers deletion from any other client, which a server notification
+  would not.
+- *Tell the room.* Only a server-side signal can reach Bob while he is sitting
+  in the editor, which is what "more insistent" really asks for. It needs a
+  decision first about what deletion means for the room: the draft and the
+  published record are different objects, and deleting one is not obviously an
+  instruction to destroy the other.
