@@ -1202,7 +1202,6 @@
         collabOwner = null;
         membershipReady = null;
         collabGeneration += 1;
-        void ensureMembership(room);
         try {
           collab = await attachCollab(tldoc.doc, room);
           await keepJoinedRoom(room);
@@ -1210,6 +1209,12 @@
           collabError = cause instanceof Error ? cause.message : String(cause);
           collabNeedsAuth = cause instanceof CollabUnavailable && cause.needsAuthorization;
         }
+        // After `keepJoinedRoom`, not before it: this is the one path that has
+        // no draft open yet, and `loadMembership` records the owner's handle
+        // against the draft that asked for it. Started any earlier, there is
+        // no draft to record it against, and the home row says "another
+        // account" about somebody whose handle we had and threw away.
+        void ensureMembership(room);
         return;
       }
 
