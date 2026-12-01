@@ -77,7 +77,14 @@ export interface TimelineRow {
    * changes is that nothing in this account's record list is evidence about
    * it: see `stateFor`.
    */
-  otherAccount?: { did: string; handle?: string };
+  /**
+   * Somebody else's: by the record it publishes to, or by the room it is in.
+   *
+   * `did` is optional because the two sources answer at different times — a
+   * shared draft has an owner from the moment it is promoted, and an `atUri`
+   * only once somebody publishes.
+   */
+  otherAccount?: { did?: string; handle?: string };
   /** When this was last touched, for the order and for the row's own line. */
   editedAt: string;
 }
@@ -149,7 +156,11 @@ export function timelineRows(
     // about whether it still exists, so the comparison is not run at all.
     // Without this it read as "no longer in your account", which is a
     // confident and wrong statement about somebody else's record.
-    const elsewhere = !!owner && !!viewerDid && owner !== viewerDid;
+    // Two ways to belong to somebody else, and a never-published shared draft
+    // has only the second. `ownerDid` is written when the room says this
+    // account cannot publish, so its presence is already the answer.
+    const roomOwner = draft.ownerDid && draft.ownerDid !== viewerDid ? draft.ownerDid : null;
+    const elsewhere = (!!owner && !!viewerDid && owner !== viewerDid) || !!roomOwner;
     return {
       key: record?.uri ?? draft.atUri ?? draft.id,
       title: titleFor(draft, record),
@@ -159,7 +170,12 @@ export function timelineRows(
       record,
       forks: draft.atUri ? drafts.filter((d) => d.forkedFrom?.atUri === draft.atUri) : [],
       editedAt: draft.editedAt,
-      ...(elsewhere ? { otherAccount: { did: owner, ...(draft.ownerHandle ? { handle: draft.ownerHandle } : {}) } } : {}),
+      ...(elsewhere
+        ? { otherAccount: {
+            ...((owner ?? roomOwner) ? { did: (owner ?? roomOwner)! } : {}),
+            ...(draft.ownerHandle ? { handle: draft.ownerHandle } : {}),
+          } }
+        : {}),
     };
   });
 

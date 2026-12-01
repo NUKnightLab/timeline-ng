@@ -199,11 +199,17 @@
       // was a gap, not a precaution: nothing knew whose it was until the room
       // could be asked.
       if (!m.can.publish && forDoc) {
+        // The DID first and unconditionally: it is what makes the row say
+        // "somebody else's" at all, and it is already in hand. The handle is
+        // a second request that can fail, and failing it should cost the
+        // name, not the fact.
+        noteDraft({ id: forDoc, title: tldoc.title, collabId: id, ownerDid: m.owner });
+        drafts = listDrafts();
         const handle = await handleForDid(m.owner);
         // A second request, so a second chance to have been left behind.
         if (gen !== collabGeneration) return;
         if (handle) {
-          noteDraft({ id: forDoc, title: tldoc.title, collabId: id, ownerHandle: handle });
+          noteDraft({ id: forDoc, title: tldoc.title, collabId: id, ownerHandle: handle, ownerDid: m.owner });
           drafts = listDrafts();
         }
       }

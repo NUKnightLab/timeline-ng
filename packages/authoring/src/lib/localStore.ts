@@ -75,6 +75,16 @@ export interface DraftSummary {
    */
   ownerHandle?: string;
   /**
+   * The DID that owns the room this draft is in.
+   *
+   * Recorded beside the handle because a shared draft can have an owner
+   * before it has a record: ownership of a *room* is the server's answer,
+   * where `atUri` only ever describes a published timeline. Deriving "whose
+   * is this" from the URI alone made a never-published collaboration look
+   * like nobody's.
+   */
+  ownerDid?: string;
+  /**
    * The id this timeline was promoted under, once it has been.
    *
    * Its presence is what "this timeline is shared" means locally: the room to
@@ -156,6 +166,8 @@ export function noteDraft(summary: Omit<DraftSummary, 'editedAt'> & { editedAt?:
   if (baseCid) entry.baseCid = baseCid;
   const ownerHandle = summary.ownerHandle ?? existing?.ownerHandle;
   if (ownerHandle) entry.ownerHandle = ownerHandle;
+  const ownerDid = summary.ownerDid ?? existing?.ownerDid;
+  if (ownerDid) entry.ownerDid = ownerDid;
   // Provenance survives a caller that does not know about it. Most writers of
   // this index are routine — going home, autosaving a title — and rebuilding
   // the entry from scratch each time would quietly strip a fork's ancestor,
@@ -189,7 +201,7 @@ export function detachDraftFromRoom(id: string): void {
   const index = readIndex();
   const entry = index.find((d) => d.id === id);
   if (!entry) return;
-  const { collabId, atUri, baseCid, ownerHandle, ...kept } = entry;
+  const { collabId, atUri, baseCid, ownerHandle, ownerDid, ...kept } = entry;
   writeIndex(index.map((d) => (d.id === id ? { ...kept, clean: false } : d)));
 }
 
