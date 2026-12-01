@@ -160,7 +160,7 @@
       timeline. It is also truer to the design — Phase 2 has one trigger for
       promotion, and it is inviting somebody ([P6], Q12).
     -->
-    <button class="button button-primary" onclick={share} disabled={busy}>
+    <button class="collab__btn collab__btn--go collab__btn--wide" onclick={share} disabled={busy}>
       {busy ? 'Setting up…' : 'Invite collaborators'}
     </button>
   {:else}
@@ -217,12 +217,12 @@
         <option value="write">Can edit</option>
         <option value="read">Can read</option>
       </select>
-      <button class="button button-secondary" onclick={invite} disabled={busy || !handle.trim()}>
+      <button class="collab__btn collab__btn--go" onclick={invite} disabled={busy || !handle.trim()}>
         Invite
       </button>
     </div>
     {/if}
-    {#if inviteUrl && canInvite}
+    {#if inviteUrl && canInvite && linkUsable}
       <!--
         Inviting someone grants them access; it does not tell them. There is no
         notification channel here by design (coauthoring.md §6.3), so the link
@@ -231,23 +231,9 @@
       -->
       <div class="collab__invite">
         <label class="collab__label" for="collab-link">Send them this link</label>
-        <input
-          id="collab-link"
-          class="collab__input"
-          readonly
-          disabled={!linkUsable}
-          value={linkUsable ? inviteUrl : ''}
-        />
-        <button class="button button-secondary" onclick={copyInvite} disabled={!linkUsable}>
-          {copied ? 'Copied' : 'Copy'}
-        </button>
+        <input id="collab-link" class="collab__input" readonly value={inviteUrl} />
+        <button class="collab__btn" onclick={copyInvite}>{copied ? 'Copied' : 'Copy'}</button>
       </div>
-      {#if !linkUsable}
-        <p class="collab__intro collab__intro--quiet">
-          Add someone above first. The link opens the timeline for an account
-          you have invited, and turns anyone else away.
-        </p>
-      {/if}
     {/if}
   {/if}
 
@@ -267,6 +253,13 @@
     display: flex;
     flex-direction: column;
     gap: 0.6rem;
+    /*
+     * The drawer is as wide as the window, and nothing here wants to be. Without
+     * a cap, a role sitting at `margin-left: auto` ends up an armspan from the
+     * handle it describes, and a one-line URL becomes a field the width of a
+     * desk. Reading measure, not available space.
+     */
+    max-width: 44rem;
   }
 
   .collab__heading {
@@ -326,6 +319,12 @@
     white-space: nowrap;
   }
 
+  /*
+   * The proportions of the share sheet's copy buttons, which these sit beside:
+   * Orangeline sizes every <button> generously, so anything without an explicit
+   * rule here towers over the controls it is grouped with.
+   */
+  .collab__btn,
   .collab__remove {
     background: transparent;
     border: 1px solid #444;
@@ -339,7 +338,22 @@
     flex-shrink: 0;
   }
 
+  .collab__btn:hover:not(:disabled),
   .collab__remove:hover:not(:disabled) { color: #ddd; border-color: #666; }
+
+  /* Invite and promote are the actions this sheet exists for, so they carry
+     the accent — at the size of everything around them. */
+  .collab__btn--go {
+    border-color: #2f6f3f;
+    background: #2f6f3f;
+    color: #fff;
+  }
+
+  .collab__btn--go:hover:not(:disabled) { background: #387f49; color: #fff; border-color: #387f49; }
+
+  .collab__btn--wide { align-self: flex-start; padding: 0.3rem 0.8rem; }
+
+  .collab__btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
   .collab__invite {
     display: flex;
