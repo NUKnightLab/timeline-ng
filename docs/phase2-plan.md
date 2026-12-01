@@ -538,6 +538,54 @@ this one constant", which is exactly how a seam goes.
 Yjs awareness, which the provider gives us. Last because it is the only stage that is purely
 additive, and the first thing to cut if Stages 0–5 run long.
 
+### Stage 7 — when the owner leaves
+
+Added 2026-12-01, from testing. Not in the original plan, and it should have been: every stage
+above describes a room with an owner in it, and nothing says what the room is when there is not
+one. Two ways of finding that out, both hit by hand:
+
+- Alice deletes the **published record**. The room is untouched, so collaborators keep a live
+  session pointing at a record that is gone. Fixed in the authoring app — they are told, and
+  offered their own copy — but only because there was a record whose absence could be noticed.
+- Alice deletes the **never-published draft**. Nothing to notice. Collaborators go on editing and
+  uploading, and nobody can publish, because nobody owns it. This is the common case: most
+  collaboration happens before the first publish.
+
+**[P33] The owner deleting their draft is the event; deleting the record is not.** Unpublishing is
+something an owner may do and undo, and a room whose owner is still in it is still that owner's.
+Deleting the draft is different: the client drops `collabId`, so there is no way back in. Treating
+the two alike would end a room every time somebody withdrew a timeline to work on it.
+
+**[P34] An ownerless room keeps running, read and write, for everyone already in it.** The
+alternative — closing it — lets an owner destroy other people's working copies by tidying their own
+list, which is the one outcome that is clearly wrong. The work is theirs too; it predates the
+owner's departure and does not belong to the act of leaving.
+
+**[P35] Nobody is promoted. Everybody forks.** The obvious move is to hand ownership to a
+collaborator, which immediately asks *which one* and has no principled answer. The fork built on
+2026-12-01 already solves this and solves it better: each collaborator takes their own copy into
+their own account, independently, and the one who wanted it most is the one who does it. No new
+permission level, no choosing on anyone's behalf.
+
+**[P36] `ownerLeft` is a field on membership, not a change to the capability rules.** `publish`
+already belongs to the owner alone ([P22], [P9]); when the owner has gone, nobody has it, which
+`capabilitiesFor` says already by having no owner to match. The flag is what the *clients* read to
+explain themselves. Keeping it out of the rules keeps Stage 2's table true.
+
+**[P37] Told twice: on `/membership`, and pushed to open sockets.** The pushed message is the only
+thing that reaches somebody sitting in the editor, which is the whole complaint. The field on
+`/membership` is what makes it true after a reload, and what a client that was offline reads when
+it comes back. Either alone leaves a hole the other covers.
+
+**[P38] The owner's client announces it; the server does not infer it.** No heartbeat, no
+last-seen. An absent owner is not a departed one — they closed a laptop — and a room that decides
+this for itself will get it wrong for somebody on a plane. The cost is that an owner who deletes a
+draft from a browser that is offline never tells the room, which [A7] is partly about.
+
+What this leaves for the owner's own side: the draft-delete path has no confirmation at all today,
+only an undo card. That card is the natural place to say who else is affected — it is already the
+"are you sure" moment and already on screen.
+
 ---
 
 ## Risks
@@ -599,6 +647,13 @@ additive, and the first thing to cut if Stages 0–5 run long.
 - **[A6] — answered, nothing left to ask.** A PDS refuses the write with `BlobNotFound`; see *Media
   is uploaded eagerly* above. Kept here only so the numbering does not move.
 
+- **[A7] — what becomes of an ownerless room eventually?** [P34] keeps it running, which is right
+  for the people in it and says nothing about the room six months later. The options are a horizon
+  (closed after N days with no connection), a size budget, or nothing at all until it hurts.
+  Related to [A4]'s retention question and probably answered with it rather than separately.
+  Default for "no view": nothing, because [P35] means the work can always be taken out, and a room
+  that outlives its usefulness costs storage rather than correctness.
+
 ## Decisions I made
 
 - [P1] Phase 2 holds no PDS credentials. The biggest call in this document, and the one most worth
@@ -610,6 +665,10 @@ additive, and the first thing to cut if Stages 0–5 run long.
 - [P14] Owners keep uploading to their own PDS; only collaborators go through R2.
 - [P17] No lock during publish.
 - [P21] The `at://` URI indexes promotion; it does not key the DO.
+- [P33] The owner deleting their *draft* ends their tenancy; deleting the *record* does not.
+- [P34] An ownerless room keeps running for the people already in it.
+- [P35] Nobody is promoted to owner — each collaborator forks instead.
+- [P38] Departure is announced by the owner's client, never inferred from silence.
 - [P22] The owner is not a collaborator.
 - [P23] Connections are authorized by capability, not by identity — what keeps [A3] cheap.
 - [P24] Phase 2 retention: promoted drafts live, abandoned ones warn at 12 months, purge at 18.
