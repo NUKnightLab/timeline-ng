@@ -120,6 +120,21 @@
     drafts = listDrafts();
   }
 
+  /**
+   * The membership request now in flight, so other work can wait for it.
+   *
+   * Loading membership deliberately does not block the editor opening, which
+   * means anything that *reads* `collabIsOwner` has to wait for it or it reads
+   * a null that means "not asked yet" and is easy to mistake for an answer.
+   */
+  let membershipReady: Promise<void> | null = null;
+
+  /** Start the load if nobody has, and hand back something to wait on. */
+  function ensureMembership(id: string): Promise<void> {
+    if (!membershipReady) membershipReady = loadMembership(id);
+    return membershipReady;
+  }
+
   /** Learn where we stand, so the app stops offering what the server refuses. */
   async function loadMembership(id: string) {
     try {
@@ -463,7 +478,8 @@
     collaborators = {};
     collabIsOwner = null;
     collabOwner = null;
-    if (collabId) void loadMembership(collabId);
+    membershipReady = null;
+    if (collabId) void ensureMembership(collabId);
     collabError = null;
     collabNeedsAuth = false;
     if (collabId) {
@@ -521,7 +537,21 @@
     // reconcile. The message below would be advice for a different situation —
     // sign in as them, or publish a copy — when the right answer is that the
     // owner publishes and the collaborator does not.
-    if (collabId && collabIsOwner === false) return 'clear';
+    if (collabId) {
+      // Waiting, rather than reading the flag as it stands. The load is
+      // started beside the editor and does not hold it up, so on open this
+      // ran first and saw null — which means "not asked yet", not "we own
+      // it" — fell through to the ownership message below, and told a
+      // collaborator to sign in as somebody else or publish a copy they have
+      // no button for. Reloading reset the flag and lost the same race, which
+      // is what made it look like a settled verdict rather than a timing bug.
+      const room = collabId;
+      await ensureMembership(room);
+      // The draft can be closed or swapped while that request is out; this
+      // answer is about the room we asked about and no other.
+      if (collabId !== room) return 'clear';
+      if (collabIsOwner === false) return 'clear';
+    }
 
     const owner = ownerOf(uri);
     if (owner && owner !== auth.session.sub) {
@@ -1033,7 +1063,8 @@
         collabId = room;
         collabIsOwner = null;
         collabOwner = null;
-        void loadMembership(room);
+        membershipReady = null;
+        void ensureMembership(room);
         try {
           collab = await attachCollab(tldoc.doc, room);
           await keepJoinedRoom(room);
@@ -1091,6 +1122,7 @@
     collabId = null;
     collaborators = {};
     collabIsOwner = null;
+    membershipReady = null;
     view = 'home';
   }
 
