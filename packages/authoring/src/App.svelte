@@ -385,6 +385,25 @@
 
   let _indexTimer: ReturnType<typeof setTimeout> | null = null;
 
+  /**
+   * Update this draft's index entry, unless it has been deleted.
+   *
+   * `noteDraft` writes whatever it is given, which is right for the callers
+   * that are creating a draft and wrong for the two that are only keeping an
+   * existing one current. Those run on a timer and on the way out of the
+   * editor, and both can land *after* the draft was deleted — putting the row
+   * back, now carrying an `atUri` whose record is gone, so the list reports
+   * "no longer in your account" about something the author deleted on purpose.
+   *
+   * Every caller that legitimately creates an entry does so before the editor
+   * opens, so an open draft with nothing in the index is a deleted one.
+   */
+  function updateDraftEntry(summary: Parameters<typeof noteDraft>[0]): boolean {
+    if (!listDrafts().some((d) => d.id === summary.id)) return false;
+    noteDraft(summary);
+    return true;
+  }
+
   $effect(() => {
     if (view !== 'editor' || docId === null) return;
     const id = docId;
@@ -400,7 +419,7 @@
 
     _indexTimer = setTimeout(() => {
       _indexTimer = null;
-      noteDraft({ id, title, atUri: uri ?? undefined, clean, baseCid: tldoc.baseCid ?? undefined, ownerHandle: handleFor(uri) });
+      updateDraftEntry({ id, title, atUri: uri ?? undefined, clean, baseCid: tldoc.baseCid ?? undefined, ownerHandle: handleFor(uri) });
       drafts = listDrafts();
     }, 600);
 
@@ -1226,7 +1245,7 @@
     // the document has already persisted itself and this is where it lives.
     const id = docId;
     const empty = !titleEvent && events.length === 0;
-    if (id !== null && !empty) noteDraft({ id, title: timelineTitle, atUri: atUri ?? undefined, clean: pdsClean });
+    if (id !== null && !empty) updateDraftEntry({ id, title: timelineTitle, atUri: atUri ?? undefined, clean: pdsClean });
 
     await closeDraft();
     if (id !== null && empty) await forgetDraft(id);
@@ -1382,6 +1401,11 @@
     // A second delete while a card is up commits the first rather than losing
     // track of it: one card, one offer.
     commitDeletedDrafts();
+    // The deleted draft may still be what a reload would reopen, and reopening
+    // it is how it comes back: the editor writes the index on the way out.
+    // Undo restores the entry, not this, which is right — the card is on the
+    // home screen, so that is where undoing leaves you.
+    if (sessionStorage.getItem(CURRENT_DOC_KEY) === id) sessionStorage.removeItem(CURRENT_DOC_KEY);
     const entries = removeDraftEntries(id);
     if (!entries.length) return;
     drafts = listDrafts();
@@ -1690,7 +1714,13 @@
     {deletedDrafts}
     {deletedDraftsLeaving}
     onundodeletedraft={undoDeleteDraft}
-    onforgetdraft={(id) => { void forgetDraftWithForks(id).then(() => { drafts = listDrafts(); }); }}
+    onforgetdraft={(id) => {
+      // Same reason as handleDeleteDraft: a forgotten draft must not be what
+      // the next reload reopens. This path is the published-timeline delete,
+      // which takes the local copy with it and offers no undo.
+      if (sessionStorage.getItem(CURRENT_DOC_KEY) === id) sessionStorage.removeItem(CURRENT_DOC_KEY);
+      void forgetDraftWithForks(id).then(() => { drafts = listDrafts(); });
+    }}
     onnew={handleNew}
     onimport={handleImport}
     onopen={handleOpenRecord}
