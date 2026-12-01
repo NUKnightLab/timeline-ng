@@ -393,18 +393,18 @@ To reset a stuck OAuth session in the browser: `localStorage.clear()` in the dev
 | PDS can't resolve `devnet.internal` | mkcert CA not trusted by Node | Set `NODE_EXTRA_CA_CERTS` to mkcert CA root in PDS container |
 | Seeded accounts missing after restart | init container skipped seeding | Delete `accounts.json`, restart init container |
 
-## Share links do not work against the devnet
+## Share links against the devnet need the mkcert CA
 
-`pnpm dev:og` runs the share worker on :8787, and a share URL pointing at a
-devnet record returns 502 while the same worker serves a record on the public
-network fine. The worker itself is healthy; it cannot reach the devnet.
+`wrangler dev` runs the share worker in `workerd`, which does not use the
+system trust store — so the mkcert certificate for `devnet.internal` that
+`curl` and the browser accept is not trusted inside the worker, and every
+devnet share URL returns 502 while public records serve fine. It is the same
+problem the PDS container solves with `NODE_EXTRA_CA_CERTS`, one layer out.
 
-The likely cause is that `workerd` does not use the system trust store, so the
-mkcert certificate for `devnet.internal` — which `curl` and the browser accept
-— is not trusted inside the worker. The PDS container gets `NODE_EXTRA_CA_CERTS`
-for the same reason (see the compose overlay above); nothing equivalent is set
-for wrangler.
+`pnpm og-preview` and `pnpm dev:og` set it for you: the worker's own dev script
+exports `NODE_EXTRA_CA_CERTS` when mkcert's root is on this machine, and leaves
+it alone when it is not. Nothing to remember, and no second command to forget.
 
-Not chased further, because share links are the one authoring feature that does
-not need the devnet to exercise: point the worker at a public record instead.
-Worth knowing before spending an afternoon on a 502 that is not about your code.
+Nothing is wrong with the worker or the record when this bites, which is what
+makes it expensive: the 502 page says the timeline could not be loaded, and the
+first thing you reach for is the timeline.

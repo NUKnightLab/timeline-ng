@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
+    "dev": "CA=\"$(mkcert -CAROOT 2>/dev/null)/rootCA.pem\"; if [ -f \"$CA\" ]; then export NODE_EXTRA_CA_CERTS=\"$CA\"; fi; wrangler dev",
     "deploy": "wrangler deploy --env production",
     "typecheck": "tsc --noEmit"
   },
