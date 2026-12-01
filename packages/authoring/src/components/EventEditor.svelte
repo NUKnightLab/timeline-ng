@@ -191,6 +191,33 @@
     }
     editingMedia = false;
   }
+  /*
+   * Fill in a room-held image once it has been fetched.
+   *
+   * `mediaSrc` answers from a cache that a network round trip fills, so the
+   * first read of a picture nobody has fetched yet is empty — and the copy
+   * taken at mount stays empty, which is [P31] one level down: a value copied
+   * once where it should be derived. Switching slides and back appeared to fix
+   * it only because remounting re-read a cache that had since filled.
+   *
+   * Reading `mediaSrc` inside the effect is what subscribes to that cache.
+   * Only the empty case is filled, so nothing here can argue with a URL the
+   * author typed.
+   */
+  $effect(() => {
+    const ref = mediaBlobRef;
+    if (!ref) return;
+    const src = mediaSrc(extractCid(ref.ref), collabId);
+    if (src && !mediaUrl) mediaUrl = src;
+  });
+
+  $effect(() => {
+    const ref = bgBlobRef;
+    if (!ref) return;
+    const src = mediaSrc(extractCid(ref.ref), collabId);
+    if (src && !bgImageUrl) bgImageUrl = src;
+  });
+
   const hasMedia       = $derived(!!(mediaUrl || mediaBlobRef));
   const mediaInput = $derived(describeMediaInput(mediaUrl, mediaBlobRef?.mimeType));
   const showMediaSourceLink = $derived(mediaInput.showSourceLink);

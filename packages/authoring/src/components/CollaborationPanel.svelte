@@ -206,12 +206,15 @@
     {#if canInvite}
     <div class="collab__invite">
       <label class="collab__label" for="collab-handle">Invite by handle</label>
+      <!-- Enter is how a one-field form is submitted; the button is the
+           visible way to do the same thing, not the only one. -->
       <input
         id="collab-handle"
         class="collab__input"
         bind:value={handle}
         placeholder="someone.bsky.social"
         disabled={busy}
+        onkeydown={(e) => { if (e.key === 'Enter') { e.preventDefault(); invite(); } }}
       />
       <select class="collab__select" bind:value={role} disabled={busy} aria-label="What they can do">
         <option value="write">Can edit</option>

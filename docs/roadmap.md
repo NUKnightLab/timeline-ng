@@ -406,3 +406,28 @@ demonstrated demand.
 TL3-legacy consumption pattern. Modern consumers should use npm or the iframe embed. If
 demand shows up, it's a second ~20-line Vite config that doesn't touch the npm packages or
 embed page.
+
+### Collaboration, noticed while using it (2026-12-01)
+
+Three from Joe's first real session as two accounts. None is a defect; each is
+a judgement about how collaborating should feel, parked rather than guessed at.
+
+**A collaborator may not know they are one.** Nothing on screen says "you are
+editing somebody else's timeline" — the absences do the telling: no Publish
+button, a Collaborate sheet that only lists. A modest banner would say it
+outright. Against: the editor already carries a sync note, a fork note and a
+connection note, and a fourth line that is permanently true is the kind of
+thing people stop seeing. Worth deciding with a screen in front of you rather
+than in the abstract.
+
+**A third permission level: collaborators who can invite.** The model is
+deliberately two levels for collaborators plus an owner
+(`docs/phase2-plan.md` [P9], [P22]), and "can invite" would be the first thing
+that is neither. It is a real need for a group of equals working on one
+timeline; it also makes "who let that person in" a question the publication
+log (§5, Phase 4) would need to answer.
+
+**The subnav is crowded, and Collaborate made it worse.** One idea: collapse
+the account control to an avatar, clicking through to handle and sign-out. The
+alternative is an overflow menu for Preview/Share/Collaborate, which buries the
+thing this release is for. Neither is urgent while the audience is a pilot.
