@@ -288,7 +288,7 @@
     const unpublished = rows.filter((r) => !r.published);
     if (unpublished.length === 0) return null;
     return unpublished.some((r) => r.draft?.collabId)
-      ? 'Timelines you haven’t published are kept in this browser, apart from any you have shared for collaboration.'
+      ? 'Timelines you haven’t published are kept in this browser, apart from any shared for collaboration.'
       : 'Timelines you haven’t published are kept in this browser only.';
   });
 

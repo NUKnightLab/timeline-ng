@@ -87,6 +87,37 @@
     tldoc.ownsRecord = !collabId || collabIsOwner !== false;
   });
 
+  /**
+   * Keep a room somebody was invited to, so the link is needed only once.
+   *
+   * Without this a collaborator holds nothing: the session keeps no local
+   * copy, so the home screen has no row for it and losing the invitation
+   * means losing the way back in.
+   *
+   * Persisting is safe here and would not have been a moment earlier. [P13]
+   * forbids *attaching* a document this browser built independently — same
+   * slides under different internal keys, merging to doubles. What is stored
+   * now descends from the room, so reopening it merges the way the owner's own
+   * promoted draft does. The order is the whole of it: connect empty, take the
+   * room's copy, then keep that.
+   */
+  async function keepJoinedRoom(room: string) {
+    if (listDrafts().some((d) => d.collabId === room)) {
+      const existing = listDrafts().find((d) => d.collabId === room)!;
+      docId = existing.id;
+      sessionStorage.setItem(CURRENT_DOC_KEY, existing.id);
+      await attach(existing.id);
+      drafts = listDrafts();
+      return;
+    }
+    const id = newDocId();
+    docId = id;
+    sessionStorage.setItem(CURRENT_DOC_KEY, id);
+    await attach(id);
+    noteDraft({ id, title: tldoc.title, collabId: room });
+    drafts = listDrafts();
+  }
+
   /** Learn where we stand, so the app stops offering what the server refuses. */
   async function loadMembership(id: string) {
     try {
@@ -987,6 +1018,7 @@
         void loadMembership(room);
         try {
           collab = await attachCollab(tldoc.doc, room);
+          await keepJoinedRoom(room);
         } catch (cause) {
           collabError = cause instanceof Error ? cause.message : String(cause);
           collabNeedsAuth = cause instanceof CollabUnavailable && cause.needsAuthorization;
