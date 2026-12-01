@@ -524,7 +524,18 @@ The fork makes this less urgent than it looks — a collaborator who can see
 that the owner has gone can already take the work — but only for the published
 case, which is the one where they can see it.
 
-One known hole: blobs lifted into a repo with nothing yet referencing them are
-swept by a PDS eventually, so a copy left unpublished for a long time can lose
-its images. Publishing promptly is the answer and is what anybody taking a
-copy is about to do, but it is a real way to lose pictures quietly.
+Corrected the same day by testing: the fork first lifted the room's media into
+the taker's repo, and the images went blank. A blob is not readable from a repo
+until a record references it ([A6]) — the same fact `mediaUpload.svelte.ts` was
+already built around for the owner's own uploads — so lifting early produces a
+copy whose pictures nothing can show until it is published, which is the one
+thing the taker has not done yet.
+
+So a copy keeps the room's address as a place to *read* media from, and the
+bytes move at publish, exactly as they do for the owner. That makes [P34] load
+bearing rather than merely humane: a room that closed when its owner left would
+take the images of every copy taken out of it. The address is kept separately
+from `collabId`, which answers "is this shared" and must stay false here.
+
+The hole that remains is [A7]'s: a copy left unpublished long enough for its
+room to be reclaimed loses its images, and nothing warns about that.
