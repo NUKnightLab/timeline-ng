@@ -580,6 +580,16 @@ collaborator, which immediately asks *which one* and has no principled answer. T
 their own account, independently, and the one who wanted it most is the one who does it. No new
 permission level, no choosing on anyone's behalf.
 
+**[P35a] Ownership cannot be transferred, and the reason is not ours to fix.** Raised by Joe while
+testing, thinking about an owner with several collaborators. A published timeline lives in the
+owner's repo, so "who owns it" is a DID and not a setting: handing it to somebody else would mean
+publishing into their account, which is a different record with a different URI, and every embed and
+share link pointing at the old one would still point at the old one. What *could* be transferred is
+the room — its document, its collaborator list — to a new owner who then publishes afresh. That is
+buildable and it is not obviously worth it, since [P35]'s fork already gets the work into somebody
+else's hands and the thing it adds is keeping the collaborator list intact. Recorded so the next
+person to ask gets the reasoning rather than the question.
+
 **[P36] `ownerLeft` is a field on membership, not a change to the capability rules.** `publish`
 already belongs to the owner alone ([P22], [P9]); when the owner has gone, nobody has it, which
 `capabilitiesFor` says already by having no owner to match. The flag is what the *clients* read to
@@ -696,6 +706,8 @@ no worse than before Stage 7, but silently so.
 - [P33] The owner deleting their *draft* ends their tenancy; deleting the *record* does not.
 - [P34] An ownerless room keeps running for the people already in it.
 - [P35] Nobody is promoted to owner — each collaborator forks instead.
+- [P35a] Ownership is a DID, so it cannot be transferred; only a room could be, and probably should
+  not be.
 - [P38] Departure is announced by the owner's client, never inferred from silence.
 - [P39] Announced when the deletion commits, not when it is clicked, and withdrawn by the owner
   reconnecting.

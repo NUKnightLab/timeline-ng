@@ -494,6 +494,15 @@ record is unpublishing rather than revoking, which the owner has a separate
 lever for. It argues for wording that makes the act deliberate, which is what
 the button and the note after it do.
 
+**A documentation page on collaborative editing.** Asked for while testing, 2026-12-01. The thing
+that prompted it is worth keeping as the first entry: an owner with several collaborators cannot
+hand the timeline to one of them, because a published timeline lives in its owner's repo and
+ownership is therefore a DID rather than a setting. People will expect a transfer and the absence
+needs explaining rather than discovering. `docs/phase2-plan.md` [P35a] has the reasoning; this page
+is where a user-facing version of it goes, alongside what promotion does, what a collaborator can
+and cannot do, and what happens when the owner leaves. Scope beyond that is open — it is a page
+nobody has needed yet, and writing it before the shape of collaboration settles would date it.
+
 **The never-published case is not covered at all, and it is the common one.**
 Found by testing on 2026-12-01. Everything above is about deleting a published
 *record*. Deleting a shared draft that was never published goes through an
@@ -511,9 +520,9 @@ client can be told about one. The three pieces this needs:
 
 - A server-side notion of the owner having gone, and a way for the owner's
   client to say so when it deletes either the record or the draft.
-- Warning the owner in the draft-delete path, which today has no confirm at
-  all. Its undo card is the natural place: it is already the "are you sure"
-  moment, and it is already on screen.
+- ~~Warning the owner in the draft-delete path.~~ Done 2026-12-01, in the undo
+  card: it was already the "are you sure" moment, already on screen, and the
+  only one of the two delete paths that can still be taken back.
 - Deciding what a room with no owner *is*. Letting it run means collaborators
   keep a live session nobody can publish from. Promoting someone means
   choosing who. Closing it means the owner can destroy other people's working

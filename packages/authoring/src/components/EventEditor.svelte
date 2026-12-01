@@ -154,10 +154,20 @@
   const endDateToggleId = 'event-editor-end-date-toggle';
 
   // Media UX state
-  // Upload for an empty slide: "add media" from a timeline you are building
-  // usually means a picture you have, and URL / Embed is one click away. The
-  // old default put the uploader behind a tab nobody had reason to look at.
-  let mediaMode           = $state<'upload' | 'url' | 'browse'>('upload');
+  /**
+   * The tab that matches what is there, and Upload when there is nothing.
+   *
+   * Two rules in one: a slide holding a YouTube link opens on URL / Embed,
+   * because that is what you are looking at and what you would edit. Only an
+   * empty slide gets an opinion, and the opinion is Upload — "add media" from
+   * a timeline you are building usually means a picture you have, and URL /
+   * Embed is one click away. The same expression runs on switching slides, so
+   * the two cannot drift.
+   */
+  const modeFor = (ev: TLEvent | undefined): 'upload' | 'url' =>
+    ev?.media?.url && !ev.media.blobRef ? 'url' : 'upload';
+
+  let mediaMode           = $state<'upload' | 'url' | 'browse'>(modeFor(ev));
   let editingMedia        = $state(false);
   let isDragOver          = $state(false);
   let mediaSourceUrl      = $state<string | undefined>(undefined);
@@ -546,9 +556,7 @@
     mediaCaption = next.media?.caption ?? '';
     mediaCredit  = next.media?.credit ?? '';
     mediaAlt     = next.media?.alt ?? '';
-    // Same rule as the initial default: the tab that matches what is there,
-    // and Upload when there is nothing, rather than URL for both.
-    mediaMode    = next.media?.url && !next.media.blobRef ? 'url' : 'upload';
+    mediaMode    = modeFor(next);
     prefillSuppressedFor = mediaUrl;
 
     bgColor           = next.background?.color ?? '';

@@ -7,7 +7,7 @@
   import { generatePoster } from './lib/poster.ts';
   import CollabInviteView from './components/CollabInviteView.svelte';
   import { collabRoom, attachCollab, forgetCollabRoom, CollabUnavailable, type CollabSession } from './lib/collabSession.ts';
-  import { leaveRoom } from './lib/collabApi.ts';
+  import { leaveRoom, membership } from './lib/collabApi.ts';
   import { collabAvailable, membership as fetchMembership } from './lib/collabApi.ts';
   import { liftRoomMediaIntoRepo } from './lib/mediaUpload.svelte.ts';
   import { handleForDid, recordExists } from './lib/atproto.svelte.ts';
@@ -1489,10 +1489,29 @@
    * silently never happened. Undo restores instead of cancelling, and
    * `sweepPendingDeletions` finishes anything a closed tab interrupted.
    */
+  /**
+   * How many other people lose a shared draft, asked while undo is still up.
+   *
+   * The published-timeline delete asks before the click, because it has a
+   * confirmation to ask in. This path has none — only the undo card — so the
+   * card is where it gets said. That is not second best: the card is already
+   * the "are you sure" moment, it is already on screen, and it is the only one
+   * of the two that can be taken back.
+   */
+  let deletedDraftShared = $state<number | 'unknown' | null>(null);
+
   function handleDeleteDraft(id: string, index: number) {
     // A second delete while a card is up commits the first rather than losing
     // track of it: one card, one offer.
     commitDeletedDrafts();
+    deletedDraftShared = null;
+    const sharedRoom = drafts.find((d) => d.id === id)?.collabId;
+    if (sharedRoom) {
+      void membership(sharedRoom).then(
+        (m) => { if (deletedDrafts?.entries[0]?.id === id) deletedDraftShared = Object.keys(m.collaborators).length; },
+        () => { if (deletedDrafts?.entries[0]?.id === id) deletedDraftShared = 'unknown'; },
+      );
+    }
     // The deleted draft may still be what a reload would reopen, and reopening
     // it is how it comes back: the editor writes the index on the way out.
     // Undo restores the entry, not this, which is right — the card is on the
@@ -1819,6 +1838,7 @@
     ondeletedraft={handleDeleteDraft}
     {deletedDrafts}
     {deletedDraftsLeaving}
+    {deletedDraftShared}
     onundodeletedraft={undoDeleteDraft}
     onforgetdraft={(id) => {
       // Same reason as handleDeleteDraft: a forgotten draft must not be what

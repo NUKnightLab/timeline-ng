@@ -73,6 +73,8 @@
     onopendraft: (id: string) => void | Promise<void>;
     /** The row's own position, so the undo card can take its place. */
     ondeletedraft: (id: string, index: number) => void;
+    /** How many people share the draft just deleted, once the room has said. */
+    deletedDraftShared?: number | 'unknown' | null;
     /**
      * A draft just deleted, with the position its row had. Undo is on offer
      * while this is set; `deletedDraftsLeaving` fades the card out in place
@@ -94,7 +96,7 @@
     onsignout: () => void;
   }
 
-  let { drafts, persistWarning, onopendraft, ondeletedraft,
+  let { drafts, persistWarning, onopendraft, ondeletedraft, deletedDraftShared = null,
     deletedDrafts = null, deletedDraftsLeaving = false, onundodeletedraft, onforgetdraft, onnew, onimport, onopen, onsignout }: Props = $props();
 
   const auth = $derived(getAuthState());
@@ -620,6 +622,23 @@
               Nothing was published, so nothing was taken off the web.
             {/if}
           </span>
+          <!--
+            The half the author cannot see from here: deleting their copy ends
+            their tenancy of the room, and the people in it are told by the
+            room rather than by them. Said while undo is still up, because
+            this is the only moment it can still be taken back.
+          -->
+          {#if deletedDraftShared === 'unknown'}
+            <span class="draft-undo__meta draft-undo__shared">
+              It was shared, and the collaboration server could not say with whom.
+            </span>
+          {:else if typeof deletedDraftShared === 'number' && deletedDraftShared > 0}
+            <span class="draft-undo__meta draft-undo__shared">
+              {deletedDraftShared === 1 ? 'One person was' : `${deletedDraftShared} people were`}
+              collaborating on it. {deletedDraftShared === 1 ? 'They keep their copy' : 'They keep their copies'}
+              and can go on editing, but nobody can publish it now.
+            </span>
+          {/if}
         </span>
         <span class="draft-undo__action">Undo</span>
       </button>
@@ -1590,6 +1609,9 @@
      unrelated things. */
   .draft-row-published { color: #15803d; }
   .draft-row-unpublished { color: #92400e; font-weight: 600; }
+
+  /* The part of the undo card that is about other people. */
+  .draft-undo__shared { font-weight: 600; }
 
   /* A second line in the same confirm, for the part that is about other people. */
   .confirm-label-shared { font-weight: 600; }
