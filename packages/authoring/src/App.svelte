@@ -8,6 +8,7 @@
   import CollabInviteView from './components/CollabInviteView.svelte';
   import { collabRoom, attachCollab, forgetCollabRoom, CollabUnavailable, type CollabSession } from './lib/collabSession.ts';
   import { collabAvailable, membership as fetchMembership } from './lib/collabApi.ts';
+  import { liftRoomMediaIntoRepo } from './lib/mediaUpload.svelte.ts';
   import { handleForDid } from './lib/atproto.svelte.ts';
   import { listDrafts, newDocId, noteDraft, forgetDraft, forgetDraftWithForks, persistDoc, readDraftTimeline,
     removeDraftEntries, restoreDraftEntries, commitDraftDeletions, sweepPendingDeletions } from './lib/localStore.ts';
@@ -1403,6 +1404,25 @@
       // best-effort, see above
     }
     const timelineToPublish: TLTimeline = { ...timeline, settings: { ...settings, ogImage } };
+
+    /*
+     * Media a collaborator added lives on the collaboration server, and the
+     * record about to be written names it. A PDS refuses a record referencing
+     * a blob that account did not upload ([A6]), so without this the whole
+     * publish fails with BlobNotFound rather than producing a broken image.
+     *
+     * Nothing is rewritten: both sides name media by the hash of its bytes
+     * ([P12]), so the re-upload lands on the CID the record already carries.
+     */
+    if (collabId) {
+      try {
+        await liftRoomMediaIntoRepo(timelineToPublish, collabId);
+      } catch (cause) {
+        publishStatus = cause instanceof Error ? cause.message : String(cause);
+        publishTone = 'warn';
+        return;
+      }
+    }
 
     const result = await publishTimeline(
       timelineToPublish,

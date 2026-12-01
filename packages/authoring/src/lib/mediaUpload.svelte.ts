@@ -13,8 +13,8 @@
  * published. [P14]'s reasoning was that solo authoring must not touch the
  * server, and that still holds: a draft nobody shared never reaches us.
  */
-import type { ATProtoBlobRef } from '@knight-lab/timeline-ng-core';
-import { getCachedBlobUrl, localOrPdsBlobUrl, uploadBlob } from './atproto.svelte.ts';
+import type { ATProtoBlobRef, TLEvent, TLTimeline } from '@knight-lab/timeline-ng-core';
+import { extractCid, getCachedBlobUrl, localOrPdsBlobUrl, uploadBlob } from './atproto.svelte.ts';
 import { fetchMedia, storeMedia } from './collabApi.ts';
 
 /**
@@ -79,4 +79,64 @@ async function resolve(cid: string, collabId: string): Promise<void> {
   } finally {
     pending.delete(cid);
   }
+}
+
+/**
+ * Every blob the timeline references, by CID.
+ *
+ * Media and background, on the title slide and on each event. The settings'
+ * `ogImage` is deliberately absent: the publishing browser generates and
+ * uploads a fresh poster into its own repo on the way out, so it is never
+ * something the room holds.
+ */
+function referencedCids(timeline: TLTimeline): string[] {
+  const cids = new Set<string>();
+  const take = (ev: TLEvent | undefined) => {
+    for (const ref of [ev?.media?.blobRef, ev?.background?.blobRef]) {
+      const cid = ref ? extractCid(ref.ref) : '';
+      if (cid) cids.add(cid);
+    }
+  };
+  take(timeline.title);
+  for (const ev of timeline.events) take(ev);
+  return [...cids];
+}
+
+/**
+ * Put the room's media into the publishing account's repo.
+ *
+ * Without this, publishing a timeline a collaborator added a picture to fails
+ * outright: the record names a blob the owner's PDS has never seen, and
+ * `putRecord` refuses the whole write with `BlobNotFound` — verified on devnet
+ * as [A6] before any of this was built. It is not a broken image; it is a
+ * publish that does not happen.
+ *
+ * Nothing here rewrites the record. Both sides name media by the sha-256 of
+ * its bytes ([P12]), so re-uploading produces the CID the draft already
+ * carries and the `blobRef` a collaborator wrote is correct as it stands. That
+ * is the whole reason the room names media the way a PDS does.
+ *
+ * A CID the room does not hold is skipped rather than treated as missing: it
+ * is a blob already in this repo from a publish that predates the sharing, and
+ * a record references it, so the PDS still has it.
+ */
+export async function liftRoomMediaIntoRepo(
+  timeline: TLTimeline,
+  collabId: string,
+): Promise<{ lifted: number }> {
+  let lifted = 0;
+  for (const cid of referencedCids(timeline)) {
+    const blob = await fetchMedia(collabId, cid);
+    if (!blob) continue;
+    const ref = await uploadBlob(blob);
+    if (extractCid(ref.ref) !== cid) {
+      // The bytes the room gave back do not hash to the name they were filed
+      // under, which the room itself refuses to let happen. Publishing a
+      // record naming a blob this repo does not have would fail anyway; say
+      // which image rather than leaving BlobNotFound to explain it.
+      throw new Error(`Media ${cid} came back from the collaboration server as different bytes.`);
+    }
+    lifted += 1;
+  }
+  return { lifted };
 }

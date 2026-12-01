@@ -1,12 +1,13 @@
 {
   // No `env` block, and that is deliberate rather than unfinished.
   //
-  // Stage 1 added the identity check and Stage 2 the access control, so a
-  // room is no longer open to anyone who can guess its id. What is still
-  // missing is the other half of Stage 2: nothing in the authoring app can
-  // promote a timeline or invite anyone, and [P8]'s case — a browser holding
-  // a local draft of a timeline that has just been promoted — is unhandled.
-  // Add an environment when that is done, and restore `deploy` with it.
+  // Stages 1, 2 and 4 are done: the worker authenticates, enforces access
+  // control, and holds collaborators' media until the owner publishes. What
+  // is missing is an environment to deploy *to* — drafts.knightlab.com does
+  // not resolve, the R2 bucket does not exist outside this machine, and
+  // hibernation has only ever run where wrangler dev simulates it, which it
+  // cannot force. Add those, re-check hibernation on the first real deploy,
+  // and restore `deploy` in package.json.
   //
   // `wrangler dev` is unaffected and is how this is meant to be run today.
   "$schema": "node_modules/wrangler/config-schema.json",
