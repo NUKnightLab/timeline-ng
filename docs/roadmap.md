@@ -470,11 +470,31 @@ Three separable pieces. The first two are done (2026-12-01):
   draft and the published record are different objects, and deleting one is
   not obviously an instruction to destroy the other.
 
-Also still open, and the harder half: **a collaborator has no way to keep the
-work.** They are told the timeline is gone and that their copy is fine, which
-is true, but `canPublish` requires owning the room, so there is no button that
-turns their copy into a timeline of their own. Publishing it would be
-reasonable — deleting a record is unpublishing, not revoking, and the two are
-separate levers the owner has — but it raises attribution, which §5's
-publication log is the right place to answer: republished co-authored content
-carries no trace of who else wrote it.
+Done with it (2026-12-01): **"Make this my own copy"**, offered on the alarm
+line itself. It lifts the room's media into this account's repo, drops the
+room, and clears the record bookkeeping, leaving an ordinary solo draft with
+the ordinary Publish button. Detaching is what keeps [P28] out of it: a
+collaborator publishing while still in the room would write their own `atUri`
+into shared meta, where everyone else would read it as the room's.
+
+Attribution was raised here first as a reason to go slow and is struck. The
+record has four fields — `title`, `schemaVersion`, `timeline`, `createdAt` —
+and no author among them: authorship is which repo it sits in, so the system
+has only ever made one implicit claim and has never been able to represent
+co-authorship at all. A fork transfers a claim that was already a
+simplification rather than losing a richer one, which makes credit a content
+decision, written into a slide like it would be in any other tool. §5's
+publication log is about who published what and when inside a room; it is not
+a credit system and was the wrong thing to point at.
+
+What is real, and deliberately not treated as a blocker: republishing is
+unilateral. The owner withdrew the timeline and a collaborator can put a copy
+back up without them. It is not fixable — they have the bytes — and deleting a
+record is unpublishing rather than revoking, which the owner has a separate
+lever for. It argues for wording that makes the act deliberate, which is what
+the button and the note after it do.
+
+One known hole: blobs lifted into a repo with nothing yet referencing them are
+swept by a PDS eventually, so a copy left unpublished for a long time can lose
+its images. Publishing promptly is the answer and is what anybody taking a
+copy is about to do, but it is a real way to lose pictures quietly.

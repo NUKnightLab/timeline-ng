@@ -11,7 +11,8 @@
   import { liftRoomMediaIntoRepo } from './lib/mediaUpload.svelte.ts';
   import { handleForDid, recordExists } from './lib/atproto.svelte.ts';
   import { listDrafts, newDocId, noteDraft, forgetDraft, forgetDraftWithForks, persistDoc, readDraftTimeline,
-    removeDraftEntries, restoreDraftEntries, commitDraftDeletions, sweepPendingDeletions } from './lib/localStore.ts';
+    removeDraftEntries, restoreDraftEntries, commitDraftDeletions, sweepPendingDeletions,
+    detachDraftFromRoom } from './lib/localStore.ts';
   import type { DraftSummary } from './lib/localStore.ts';
   import { applyPull, applyPullField, declinePull, declinePullField, incomingList, outstanding, pullList } from './lib/pullList.ts';
   import { ownerOf } from './lib/timelineRows.ts';
@@ -538,6 +539,66 @@
     // nothing about it should hold up opening a draft the author already has.
     void checkPublished('open');
     void assessForks();
+  }
+
+  /**
+   * Take the work with you, when the timeline it belonged to has been deleted.
+   *
+   * Deleting a record is unpublishing, not revoking: the owner has a separate
+   * lever for removing a collaborator and did not pull it. So this is allowed.
+   * What it is not is a second claim on the same timeline — that record is
+   * gone — which is why this makes a plain draft of this account's own rather
+   * than anything that remembers the room.
+   *
+   * Detaching is what keeps [P28] out of it. A collaborator publishing while
+   * still in the room would write their own `atUri` into shared meta, where
+   * everyone else would read it as the room's. With the room dropped, nothing
+   * downstream is a special case: the document is owned, the Publish button
+   * is the ordinary one, and media resolves from this account's repo.
+   *
+   * The media has to cross first, and this is the moment — afterwards the
+   * room is no longer this draft's to ask. Blobs uploaded with nothing yet
+   * referencing them are swept by a PDS eventually, so a copy left unpublished
+   * for a long time can still lose them; publishing promptly is the answer,
+   * and is what anybody doing this is about to do.
+   */
+  async function forkDeletedTimeline() {
+    if (!collabId || !docId) return;
+    const room = collabId;
+    const id = docId;
+    publishStatus = 'Making a copy…';
+    publishTone = 'ok';
+    try {
+      await liftRoomMediaIntoRepo(timeline, room);
+    } catch (cause) {
+      publishStatus = cause instanceof Error ? cause.message : String(cause);
+      publishTone = 'warn';
+      return;
+    }
+
+    collab?.destroy();
+    collab = null;
+    forgetCollabRoom();
+    collabId = null;
+    collaborators = {};
+    collabIsOwner = null;
+    collabOwner = null;
+    collabError = null;
+    collabNeedsAuth = false;
+    membershipReady = null;
+    collabGeneration += 1;
+
+    // Owned now, so the record bookkeeping is writable; `setAtUri(null)` takes
+    // `baseCid` and `createdAt` with it, since all three described a record in
+    // another account's repo.
+    tldoc.ownsRecord = true;
+    tldoc.setAtUri(null);
+    detachDraftFromRoom(id);
+    drafts = listDrafts();
+
+    publishStatus = '';
+    syncTone = 'info';
+    syncNote = 'This is your own copy now, and nothing is published from it yet. Publishing puts it in your account, under your name.';
   }
 
   // ── Reconciling with the published record ─────────────────────────────────────
@@ -1671,6 +1732,7 @@
     {syncNote}
     {syncTone}
     ondismissnote={syncTone === 'alarm' ? undefined : () => (syncNote = null)}
+    onforkdeleted={syncTone === 'alarm' ? forkDeletedTimeline : undefined}
     {deletedItem}
     {deletedItemLeaving}
     {settings}

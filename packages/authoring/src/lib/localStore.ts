@@ -171,6 +171,28 @@ export function noteDraft(summary: Omit<DraftSummary, 'editedAt'> & { editedAt?:
   writeIndex([entry, ...rest]);
 }
 
+/**
+ * Make a shared draft a solo one: the deliberate opposite of the rule above.
+ *
+ * `noteDraft` preserves the room against every routine writer, which is right
+ * for autosaving a title and wrong for the one caller whose whole purpose is
+ * to leave. Dropping it needs its own door rather than a flag on that one, so
+ * that the preserving rule has no exceptions and this is impossible to do by
+ * accident.
+ *
+ * The record bookkeeping goes with it. `atUri`, `baseCid` and `ownerHandle`
+ * all describe a record in somebody else's repo; keeping any of them would
+ * leave this copy claiming to be in step with a record it no longer has
+ * anything to do with.
+ */
+export function detachDraftFromRoom(id: string): void {
+  const index = readIndex();
+  const entry = index.find((d) => d.id === id);
+  if (!entry) return;
+  const { collabId, atUri, baseCid, ownerHandle, ...kept } = entry;
+  writeIndex(index.map((d) => (d.id === id ? { ...kept, clean: false } : d)));
+}
+
 /** The document itself, with no opinion about the index. */
 async function dropDatabase(id: string): Promise<void> {
   await new Promise<void>((resolve) => {

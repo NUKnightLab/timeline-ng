@@ -42,6 +42,8 @@
     syncNote?: string | null;
     /** 'alarm' for a note that reports something broken rather than something done. */
     syncTone?: 'info' | 'alarm';
+    /** Offered when the timeline this draft belonged to has been deleted. */
+    onforkdeleted?: () => void;
     /**
      * Why this editor is not connected to a collaboration session, when it was
      * asked to join one. Temporary, with `?collab=` — see lib/collabSession.ts.
@@ -123,7 +125,7 @@
   let {
     timelineTitle, titleEvent, entries, selectedId, selectedEvent, isEditingTitle,
     timeline, atUri, pdsClean, publishStatus, publishTone = 'ok', syncNote = null, syncTone = 'info', collabError = null, collabNeedsAuth = false, onreauthorize,
-    collabEnabled = false, collabId = null, collaborators = {}, collabOwner = null, canInvite = false, collabInviteUrl = null, onpromoted, oncollaborators, ondismissnote,
+    collabEnabled = false, collabId = null, collaborators = {}, collabOwner = null, canInvite = false, collabInviteUrl = null, onpromoted, oncollaborators, ondismissnote, onforkdeleted,
     onreviewincoming = null,
     forkCount = 0, settledForkCount = 0, onreviewfork, onforgetsettledforks,
     isFork = false, forkParentTitle = null, onresolvefork,
@@ -664,6 +666,14 @@
       <span>{syncNote}</span>
       {#if onreviewincoming}
         <button class="sync-note__action" onclick={onreviewincoming}>See what changed</button>
+      {/if}
+      <!--
+        The way out, on the line that reports the problem. Named for what it
+        produces rather than for the mechanism: "fork" is our word, and the
+        person reading this wants to know they get to keep their work.
+      -->
+      {#if onforkdeleted}
+        <button class="sync-note__action" onclick={onforkdeleted}>Make this my own copy</button>
       {/if}
       {#if ondismissnote}
         <button class="sync-note__close" onclick={ondismissnote} aria-label="Dismiss">×</button>

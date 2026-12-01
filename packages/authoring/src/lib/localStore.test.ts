@@ -8,8 +8,8 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
-  LEGACY_DRAFT_KEY, commitDraftDeletions, dbNameFor, forgetDraft, listDrafts, newDocId, noteDraft,
-  persistDoc, removeDraftEntries, restoreDraftEntries, sweepPendingDeletions,
+  LEGACY_DRAFT_KEY, commitDraftDeletions, dbNameFor, detachDraftFromRoom, forgetDraft, listDrafts,
+  newDocId, noteDraft, persistDoc, removeDraftEntries, restoreDraftEntries, sweepPendingDeletions,
 } from './localStore.ts';
 import { migrateLegacyDraft } from './draftMigration.ts';
 import { TimelineDoc } from './doc.svelte.ts';
@@ -322,5 +322,56 @@ describe('noteDraft keeps what its callers do not know about', () => {
 
     noteDraft({ id, title: 'Solo', collabId: 'room-xyz' });
     expect(listDrafts().find((d) => d.id === id)?.collabId).toBe('room-xyz');
+  });
+});
+
+// The one caller whose purpose is to leave. It exists as its own door so that
+// the preservation rule above needs no exceptions, and so that nothing does
+// this by forgetting a field.
+describe('detachDraftFromRoom', () => {
+  it('drops the room and everything describing the other account\'s record', () => {
+    const id = newDocId();
+    noteDraft({
+      id, title: 'Alice\'s timeline', collabId: 'room-abc',
+      atUri: 'at://did:plc:alice/com.knightlab.timeline/xyz',
+      baseCid: 'bafyreiold', ownerHandle: 'alice.devnet.test', clean: true,
+    });
+
+    detachDraftFromRoom(id);
+
+    const entry = listDrafts().find((d) => d.id === id);
+    expect(entry?.collabId).toBeUndefined();
+    expect(entry?.atUri).toBeUndefined();
+    expect(entry?.baseCid).toBeUndefined();
+    expect(entry?.ownerHandle).toBeUndefined();
+    // Not published from here yet, whatever it was in step with before.
+    expect(entry?.clean).toBe(false);
+  });
+
+  it('keeps the draft, its title and its place in the list', () => {
+    const id = newDocId();
+    noteDraft({ id, title: 'Keep me', collabId: 'room-abc', editedAt: '2026-06-01T00:00:00.000Z' });
+    noteDraft({ id: 'other', title: 'Older', editedAt: '2026-01-01T00:00:00.000Z' });
+
+    detachDraftFromRoom(id);
+
+    expect(listDrafts().map((d) => d.title)).toEqual(['Keep me', 'Older']);
+  });
+
+  it('does nothing to a draft that is not there', () => {
+    noteDraft({ id: 'a', title: 'Solo' });
+    detachDraftFromRoom('missing');
+    expect(listDrafts().map((d) => d.id)).toEqual(['a']);
+  });
+
+  it('leaves a later write unable to put the room back by accident', () => {
+    const id = newDocId();
+    noteDraft({ id, title: 'Was shared', collabId: 'room-abc' });
+    detachDraftFromRoom(id);
+
+    // The preservation rule reads from the entry, and the entry no longer has
+    // one: a routine write cannot resurrect what this removed.
+    noteDraft({ id, title: 'Was shared, retitled' });
+    expect(listDrafts().find((d) => d.id === id)?.collabId).toBeUndefined();
   });
 });
