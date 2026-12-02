@@ -16,7 +16,7 @@
   import HelpLink from './HelpLink.svelte';
   import SettingsPanel from './SettingsPanel.svelte';
   import { modalDialog } from '../lib/modalDialog.ts';
-  import { getAuthState } from '../lib/atproto.svelte.ts';
+  import { getAuthState, cachedHandle, handleForDid } from '../lib/atproto.svelte.ts';
   import { getPairing, DEFAULT_PAIRING } from '@knight-lab/timeline-ng-core';
 
 
@@ -209,6 +209,24 @@
    * it at everybody who opens a shared draft.
    */
   const readerMode = $derived(!!collabId && collabCanWrite === false);
+
+  /**
+   * The owner's handle for the reader's line, since `collabOwner` is a DID.
+   *
+   * Resolved here rather than taken from the draft entry: a reader who joined
+   * from an invitation has no entry yet the first time this renders, and a
+   * DID on screen where a name belongs is worse than a beat of nothing.
+   */
+  let ownerHandle = $state<string | null>(null);
+  $effect(() => {
+    const did = collabOwner;
+    if (!did) { ownerHandle = null; return; }
+    ownerHandle = cachedHandle(did) ?? null;
+    if (ownerHandle) return;
+    let current = true;
+    void handleForDid(did).then((found) => { if (current && found) ownerHandle = found; });
+    return () => { current = false; };
+  });
   let previewIframeEl = $state<HTMLIFrameElement | null>(null);
   let previewIframeReady = $state(false);
   let showSettingsPanel = $state(false);
@@ -629,6 +647,16 @@
           modal over itself.
         -->
         <span class="reader-badge">Read-only</span>
+        <!--
+          Who owns it, said rather than looked up. The Collaborate sheet is
+          where a writer manages access; a reader cannot change any of it, and
+          the one fact in there they actually want is this one. Share goes too
+          — its links are for a published timeline and its export is a copy
+          nobody needs to hoard while they still have access.
+        -->
+        {#if ownerHandle}
+          <span class="reader-owner">Owned by {ownerHandle}</span>
+        {/if}
       {:else}
       <button class="btn-events" onclick={() => { showEventList = !showEventList; showShare = false; }}>
         Events ▾
@@ -664,7 +692,7 @@
         This one is about who may edit the draft — different audience, different
         lifetime, and conflating them is how "share" comes to mean two things.
       -->
-      {#if collabEnabled && !collabRefused}
+      {#if collabEnabled && !collabRefused && !readerMode}
       <button class="button button-complement btn-collab"
         bind:this={collabButtonEl}
         onclick={() => { showPreview = false; showShare = false; showCollab = !showCollab; }}
@@ -672,6 +700,7 @@
         Collaborate<span class="btn-share__arrow" aria-hidden="true"> ▾</span>
       </button>
       {/if}
+      {#if !readerMode}
       <button class="button button-complement btn-share"
         bind:this={shareButtonEl}
         onclick={() => { showPreview = false; showCollab = false; showShare = !showShare; }}
@@ -679,6 +708,7 @@
         disabled={entries.length === 0 && !titleEvent}>
         Share<span class="btn-share__arrow" aria-hidden="true"> ▾</span>
       </button>
+      {/if}
     </div>
     <div class="subnav-auth">
       <AuthButton {onsignout} />
@@ -1321,6 +1351,12 @@
    * something is wrong rather than pending: nothing this person types is
    * reaching anybody.
    */
+  .reader-owner {
+    font-size: 0.82rem;
+    color: #b9bdc1;
+    white-space: nowrap;
+  }
+
   .reader-badge {
     padding: 0.2rem 0.6rem;
     border: 1px solid #3a3d40;
