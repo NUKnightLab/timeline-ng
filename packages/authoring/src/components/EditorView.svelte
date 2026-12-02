@@ -51,6 +51,8 @@
     collabError?: string | null;
     /** The room refused us — not a connection to wait on. */
     collabRefused?: boolean;
+    /** Whether this account may write here; null until the room has said. */
+    collabCanWrite?: boolean | null;
     /** True when authorizing again would fix it, which turns the note into an offer. */
     collabNeedsAuth?: boolean;
     onreauthorize?: () => void;
@@ -136,7 +138,7 @@
 
   let {
     timelineTitle, titleEvent, entries, selectedId, selectedEvent, isEditingTitle,
-    timeline, atUri, pdsClean, publishStatus, publishTone = 'ok', syncNote = null, syncTone = 'info', collabError = null, collabRefused = false, collabNeedsAuth = false, onreauthorize,
+    timeline, atUri, pdsClean, publishStatus, publishTone = 'ok', syncNote = null, syncTone = 'info', collabError = null, collabRefused = false, collabCanWrite = null, collabNeedsAuth = false, onreauthorize,
     collabEnabled = false, collabId = null, collaborators = {}, collabOwner = null, collabOwnerLeft = false, mediaRoom = null, canInvite = false, collabInviteUrl = null, onpromoted, oncollaborators, ondismissnote, onforkdeleted,
     onreviewincoming = null,
     forkCount = 0, settledForkCount = 0, onreviewfork, onforgetsettledforks,
@@ -194,6 +196,19 @@
 
   let showEventList = $state(false);
   let showPreview = $state(false);
+  /**
+   * Read-only is a viewing mode, not a disabled editor ([P40]).
+   *
+   * Greying the controls out would leave a reader in chrome built entirely
+   * for writing: an event list whose purpose is reordering, a settings panel
+   * they cannot apply, a media tab that uploads to nowhere. What a reader
+   * wants is the timeline, which the preview already renders.
+   *
+   * Only once the room has said. `collabCanWrite` is null until membership
+   * answers, and defaulting to the reader's view in the meantime would flash
+   * it at everybody who opens a shared draft.
+   */
+  const readerMode = $derived(!!collabId && collabCanWrite === false);
   let previewIframeEl = $state<HTMLIFrameElement | null>(null);
   let previewIframeReady = $state(false);
   let showSettingsPanel = $state(false);
@@ -240,7 +255,9 @@
   const visiblePresets = $derived(SIZE_PRESETS.filter(p => p.width <= availableBoxWidth));
 
   $effect(() => {
-    if (!showPreview) {
+    // `readerMode` keeps the same iframe mounted outside the modal, so the
+    // teardown that belongs to closing the preview would blank it.
+    if (!showPreview && !readerMode) {
       previewIframeReady = false;
       showSettingsPanel = false;
       previewWidth = null;
@@ -575,7 +592,11 @@
   <nav class="subnav" aria-label="Editor actions">
     <button class="btn-back" onclick={handleBack}>← Back</button>
     <span class="subnav-divider" aria-hidden="true">|</span>
-    {#if editingTitle}
+    {#if readerMode}
+      <span class="subnav-title-btn subnav-title-btn--static">
+        <span class="title-text">{timelineTitle || 'Untitled timeline'}</span>
+      </span>
+    {:else if editingTitle}
       <input
         class="subnav-title-input"
         bind:this={titleInputEl}
@@ -599,6 +620,16 @@
       </span>
     {/if}
     <div class="subnav-actions">
+      {#if readerMode}
+        <!--
+          What is left when nothing can be written: who else is here, and the
+          download, which is the one thing a reader can take away. Publishing,
+          settings, the event list and Preview all go — Preview because the
+          whole screen is now the preview, so offering it again would open a
+          modal over itself.
+        -->
+        <span class="reader-badge">Read-only</span>
+      {:else}
       <button class="btn-events" onclick={() => { showEventList = !showEventList; showShare = false; }}>
         Events ▾
       </button>
@@ -626,6 +657,7 @@
             {atUri ? 'Publish changes' : 'Publish'}
           </button>
         {/if}
+      {/if}
       {/if}
       <!--
         Separate from Share, which is about links to the *published* timeline.
@@ -948,8 +980,28 @@
   {/if}
 
   <!-- ── Main ──────────────────────────────────────────────────────────────── -->
-  <main class="app-main">
-    {#if showEventList}
+  <main class="app-main" class:app-main--reader={readerMode}>
+    {#if readerMode}
+      <!--
+        [P40]. Not the preview modal and not the editor with its controls
+        turned off: the timeline, rendered, with nothing around it that writes.
+        The same iframe and the same postMessage as the preview — a reader
+        should see exactly what a visitor would — mounted here instead of in a
+        dialog, because there is nothing behind it to go back to.
+      -->
+      <div class="reader-stage">
+        <div class="reader-stage__player">
+          <iframe
+            bind:this={previewIframeEl}
+            src={previewUrl}
+            title={timelineTitle || 'Timeline'}
+            class="preview-iframe"
+            onload={() => (previewIframeReady = true)}
+            allowfullscreen
+          ></iframe>
+        </div>
+      </div>
+    {:else if showEventList}
       <div class="eventlist-panel">
         <EventList
           {titleEvent}
@@ -966,6 +1018,7 @@
         />
       </div>
     {/if}
+    {#if !readerMode}
     <aside class="app-sidebar">
       <EventList
         {titleEvent}
@@ -1029,6 +1082,7 @@
         </div>
       {/if}
     </div>
+    {/if}
   </main>
 
 
@@ -1267,6 +1321,58 @@
    * something is wrong rather than pending: nothing this person types is
    * reaching anybody.
    */
+  /*
+   * The reader's screen: the timeline and nothing else. Deliberately not the
+   * editor grid — no sidebar column to leave empty, because an empty column
+   * is a missing thing rather than an absent one.
+   */
+  .app-main--reader {
+    display: block;
+    overflow: auto;
+    background: #0e1012;
+  }
+
+  .reader-stage {
+    display: flex;
+    justify-content: center;
+    padding: 1.25rem;
+    min-height: 100%;
+    box-sizing: border-box;
+  }
+
+  .reader-stage__player {
+    flex: 1 1 auto;
+    max-width: 1200px;
+    display: flex;
+    /* The player sizes itself to its box; without a height it collapses. */
+    min-height: 32rem;
+  }
+
+  .reader-stage__player .preview-iframe {
+    flex: 1 1 auto;
+    border: 1px solid #2a2c2e;
+    border-radius: 6px;
+    background: #fff;
+  }
+
+  /*
+   * Says the role rather than marking the absences. Everything a reader
+   * cannot do is simply not there, which is quiet enough to read as a bug;
+   * this is the one place the mode is named.
+   */
+  .reader-badge {
+    padding: 0.2rem 0.6rem;
+    border: 1px solid #3a3d40;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    color: #b9bdc1;
+    white-space: nowrap;
+  }
+
+  .subnav-title-btn--static {
+    cursor: default;
+  }
+
   .collab-note {
     display: flex;
     align-items: baseline;

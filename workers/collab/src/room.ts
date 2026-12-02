@@ -174,7 +174,7 @@ export class DraftRoom implements DurableObject {
     if (url.pathname.endsWith('/media')) return this.#storeMedia(request, did);
     const media = /\/media\/([a-z2-7]+)$/.exec(url.pathname);
     if (media) return this.#serveMedia(did, media[1]);
-    if (url.pathname.endsWith('/collaborators')) return this.#manageCollaborators(request, did);
+    if (url.pathname.endsWith('/collaborators')) return this.#manageCollaborators(request, did, room);
     if (url.pathname.endsWith('/leave')) return this.#leave(did, room);
 
     if (request.headers.get('Upgrade') !== 'websocket') {
@@ -464,23 +464,49 @@ export class DraftRoom implements DurableObject {
    * everything but the one component that asks.
    */
   async #announceOwnerLeft(left: boolean, room: string): Promise<void> {
+    // Set to false rather than deleted, so a client holding `true` is told the
+    // new value instead of being left with the old one by omission.
+    await this.#writeRoomState(room, (state) => state.set('ownerLeft', left));
+  }
+
+  /**
+   * Tell a collaborator their role changed, without waiting for them to ask.
+   *
+   * [P41]. The owner can promote or demote somebody who is sitting in the
+   * editor, and a client that only learns its role when a draft opens shows
+   * the wrong thing for as long as they stay. Keyed by DID and read by each
+   * client for itself; this discloses nothing, since the Collaborate sheet
+   * already lists every collaborator and role to everyone in the room.
+   *
+   * Only for somebody who still has access. Losing it closes their socket
+   * (4403), which the client reads as a refusal — a role of "none" written
+   * here would be a second way to say the same thing, arriving over a
+   * connection that is already gone.
+   */
+  async #announceRole(did: string, role: Role, room: string): Promise<void> {
+    await this.#writeRoomState(room, (state) => state.set(`role:${did}`, role));
+  }
+
+  /**
+   * Write into the room's own map in the document, and tell everyone.
+   *
+   * Stamped with which room it is about, because a document outlives its
+   * room: a collaborator who takes their own copy keeps the whole document,
+   * history and all, and promoting that copy starts a *new* room holding the
+   * old one's state. Without the stamp, everyone invited into the new room
+   * was told its owner had left — which had happened, to a different room,
+   * before they were there ([P37a]). Everything written here inherits that,
+   * which is the reason this is one function rather than two.
+   */
+  async #writeRoomState(room: string, apply: (state: Y.Map<unknown>) => void): Promise<void> {
     const doc = await this.#doc();
     const changes: Uint8Array[] = [];
     const onUpdate = (update: Uint8Array) => { changes.push(update); };
     doc.on('update', onUpdate);
     try {
-      // Set to false rather than deleted, so a client holding `true` is told
-      // the new value instead of being left with the old one by omission.
-      //
-      // Stamped with which room it is about, because a document outlives its
-      // room: a collaborator who takes their own copy keeps the whole
-      // document, history and all, and promoting that copy starts a *new*
-      // room holding the old one's state. Without the stamp, everyone invited
-      // into the new room was told its owner had left — which had happened,
-      // to a different room, before they were there.
       const state = doc.getMap('room');
       state.set('room', room);
-      state.set('ownerLeft', left);
+      apply(state);
     } finally {
       doc.off('update', onUpdate);
     }
@@ -497,7 +523,7 @@ export class DraftRoom implements DurableObject {
   /**
    * Invite, change or remove a collaborator. The owner's privilege alone.
    */
-  async #manageCollaborators(request: Request, did: string): Promise<Response> {
+  async #manageCollaborators(request: Request, did: string, room: string): Promise<Response> {
     const membership = await this.#membership();
     if (!capabilitiesFor(membership, did).invite) {
       return new Response('Only the owner may change who can collaborate.', { status: 403 });
@@ -546,6 +572,15 @@ export class DraftRoom implements DurableObject {
       const attachment = (socket.deserializeAttachment() ?? {}) as Record<string, unknown>;
       socket.serializeAttachment({ ...attachment, can: after });
     }
+    // After the sockets, not before: the capability on the connection is what
+    // makes the refusal true, and the document is only how the editor knows
+    // to stop offering what would now be dropped.
+    if (after.read && body.role) await this.#announceRole(body.did, body.role, room);
+    // And tell everyone else the list moved. A role key only reaches the one
+    // person it is about, so without this a collaborator's Collaborate sheet
+    // keeps showing whoever was there when they opened the draft — including
+    // after somebody is removed, which writes no role at all.
+    await this.#writeRoomState(room, (state) => state.set('roster', Date.now()));
     return Response.json({ collaborators: next.collaborators });
   }
 

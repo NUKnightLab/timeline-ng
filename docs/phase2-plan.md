@@ -674,12 +674,32 @@ Three things follow, and none of them is optional:
   knows what to show; the write check on an incoming message is what makes it
   true. A client that ignores its role gains nothing.
 
-**[A8] What happens to what a demoted person has already typed?** Yjs has held
-it locally all along, so promoting them back syncs it across at once — which
-is what happens today, and nobody chose it. Discarding it means deciding their
-local document is not theirs; keeping it means a promotion can deliver edits
-made during a read-only spell that the owner never saw coming. Needs an answer
-before this ships, and it is not obvious.
+**[A8] — answered by [P40], not decided separately.** The question was what
+becomes of what a demoted person typed while the room was dropping it. Once
+read-only is a viewing mode there is nothing to type into: the window closes
+with the editor. What remains is edits made *with* write permission that had
+not synced when the demotion landed, and those were made in good faith by
+somebody who was allowed to make them, so they go across when the connection
+allows. That is also what happens today; the difference is that it is now the
+only case rather than the leftovers of a silent one.
+
+**[P42] Enforcement stays on the connection; the document only informs.** The
+room still drops a read-only client's updates, and still rewrites the
+capability stored on an open socket when a role changes. What is new is that
+the editor is told, so it stops offering what would be dropped. A client that
+ignores the role gains nothing, which is the property that lets the role live
+in a document everyone in the room can read.
+
+**Built 2026-12-02.** The role reaches the client twice over, deliberately:
+`can.write` in the membership reply, which `loadMembership` had been
+discarding, and a `role:<did>` key in the room map for changes that happen
+while somebody is sitting there. A `roster` counter moves on every change to
+the list, which is how a collaborator's Collaborate sheet stops showing
+whoever was there when they opened the draft — a role key only reaches the
+person it is about, and a removal writes no role at all. The stamp check that
+[P37a] requires is in `lib/roomState.ts` with its own tests, because it is one
+rule, easy to forget, and the whole of what stops a fork telling its new
+collaborators that its owner has left.
 
 ## Risks
 
@@ -770,6 +790,7 @@ before this ships, and it is not obvious.
   and rooms are not.
 - [P40] Read-only is a viewing mode — the preview, not a disabled editor.
 - [P41] A role change travels in the room's document, stamped with the room, as a departure does.
+- [P42] The connection enforces a role; the document only tells the editor what to offer.
 - [P22] The owner is not a collaborator.
 - [P23] Connections are authorized by capability, not by identity — what keeps [A3] cheap.
 - [P24] Phase 2 retention: promoted drafts live, abandoned ones warn at 12 months, purge at 18.

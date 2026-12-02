@@ -10,7 +10,8 @@
   import { CollabRequestFailed, leaveRoom, membership } from './lib/collabApi.ts';
   import { collabAvailable, membership as fetchMembership } from './lib/collabApi.ts';
   import { liftRoomMediaIntoRepo } from './lib/mediaUpload.svelte.ts';
-  import { handleForDid, recordExists } from './lib/atproto.svelte.ts';
+  import { getCurrentDid, handleForDid, recordExists } from './lib/atproto.svelte.ts';
+  import { readRoomState } from './lib/roomState.ts';
   import { listDrafts, newDocId, noteDraft, forgetDraft, forgetDraftWithForks, persistDoc, readDraftTimeline,
     removeDraftEntries, restoreDraftEntries, commitDraftDeletions, sweepPendingDeletions,
     detachDraftFromRoom } from './lib/localStore.ts';
@@ -76,6 +77,15 @@
    * obvious reading is the wrong one.
    */
   let collabRefused = $state(false);
+  /**
+   * Whether this account may write here. `null` until the room has said.
+   *
+   * Not derived from `collabIsOwner`: an owner always may, but so may a
+   * collaborator with the write role, and the two answers come apart exactly
+   * where it matters. Null rather than false while unknown, so the editor can
+   * wait instead of flashing the reader's view at somebody who may write.
+   */
+  let collabCanWrite = $state<boolean | null>(null);
   /** Set when the only thing wrong is a session that predates the rpc: scope. */
   let collabNeedsAuth = $state(false);
   /** This timeline's room, once promoted, and who may edit it. */
@@ -120,13 +130,31 @@
    */
   function watchRoomState(room: string) {
     _unwatchRoom?.();
+    let lastRoster: number | null = null;
     const map = tldoc.doc.getMap('room');
     // Only this room's word about itself. A document outlives its room — a
     // copy taken out of one and promoted starts a new room carrying the old
     // one's state — so an unstamped or differently stamped value is about
     // somewhere else and says nothing here.
     const read = () => {
-      collabOwnerLeft = map.get('room') === room && map.get('ownerLeft') === true;
+      // The stamp check lives in readRoomState, with the tests for it.
+      const facts = readRoomState(map, room, getCurrentDid());
+      collabOwnerLeft = facts.ownerLeft;
+      // [P41]: the owner can promote or demote somebody sitting in the editor,
+      // and this is how they hear about it without reconnecting or asking.
+      // A null role is not "no role" — it means nothing has changed it since
+      // the membership reply that opened the draft, which still stands.
+      if (facts.role) collabCanWrite = facts.role === 'write';
+      // The list moved, so whatever the Collaborate sheet shows is old. A role
+      // key only reaches the person it is about; this reaches everyone, and
+      // covers the removal that writes no role at all. The first read only
+      // records where the counter stands — the membership reply that opened
+      // this draft is already as fresh as a refetch would be.
+      if (facts.roster !== null && facts.roster !== lastRoster) {
+        const first = lastRoster === null;
+        lastRoster = facts.roster;
+        if (!first) void loadMembership(room);
+      }
     };
     read();
     map.observe(read);
@@ -220,6 +248,10 @@
       collaborators = m.collaborators;
       collabOwner = m.owner;
       collabIsOwner = m.can.publish;
+      // Kept, not discarded: until [P40] this was thrown away, so the editor
+      // could not tell a reader from a writer and a read-only collaborator
+      // typed into a room that dropped every update without a word.
+      collabCanWrite = m.can.write;
       // Or-ed, never assigned: the document may already have told us, and a
       // membership reply that predates the departure must not take it back.
       if (m.ownerLeft) collabOwnerLeft = true;
@@ -638,6 +670,7 @@
     membershipReady = null;
     collabOwnerLeft = false;
     collabRefused = false;
+    collabCanWrite = null;
     collabGeneration += 1;
     if (collabId) void ensureMembership(collabId);
     collabError = null;
@@ -1342,6 +1375,7 @@
         membershipReady = null;
         collabOwnerLeft = false;
         collabRefused = false;
+        collabCanWrite = null;
         collabGeneration += 1;
         try {
           watchRoomState(room);
@@ -1411,6 +1445,7 @@
     membershipReady = null;
     collabOwnerLeft = false;
     collabRefused = false;
+    collabCanWrite = null;
     _unwatchRoom?.();
     _unwatchRoom = null;
     collabGeneration += 1;
@@ -1929,6 +1964,7 @@
   <EditorView
     {collabError}
     {collabRefused}
+    {collabCanWrite}
     {collabNeedsAuth}
     onreauthorize={handleReauthorize}
     collabEnabled={collabAvailable()}
