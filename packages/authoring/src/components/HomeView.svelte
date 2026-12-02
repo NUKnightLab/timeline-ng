@@ -654,8 +654,8 @@
             <span class="draft-undo__meta draft-undo__shared">
               This was your copy of a timeline
               {#if deletedDraftShared.owner}“{deletedDraftShared.owner}”{:else}someone else{/if}
-              owns. Their timeline is untouched and your edits stay in it — what
-              you lose is your way back in.
+              owns. Their timeline is untouched and your edits stay in it — you can
+              rejoin from the same invitation link.
             </span>
           {:else if deletedDraftShared?.kind === 'host' && deletedDraftShared.others > 0}
             <span class="draft-undo__meta draft-undo__shared">
