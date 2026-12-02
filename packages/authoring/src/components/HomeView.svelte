@@ -556,14 +556,19 @@
             <span class="confirm-label confirm-label-shared">
               This timeline is shared, and the collaboration server could not be reached to say
               with whom. Whoever has it keeps their copy and their editing session; what they lose
-              is the published timeline, with no notice from you.
+              is the published timeline.
             </span>
           {:else if typeof deleteAffects === 'number' && deleteAffects > 0}
             <span class="confirm-label confirm-label-shared">
-              {deleteAffects === 1 ? 'One person is' : `${deleteAffects} people are`} collaborating
-              on this. {deleteAffects === 1 ? 'They keep their copy' : 'They keep their copies'} and
-              can go on editing; what goes is the published timeline, and nothing tells them
-              you did it.
+              {#if deleteAffects === 1}
+                One person is collaborating on this. Deleting it tells them you have gone,
+                and leaves them their copy: they can go on editing it, and to publish it
+                they would have to make it their own.
+              {:else}
+                {deleteAffects} people are collaborating on this. Deleting it tells them you
+                have gone, and leaves them their copies: they can go on editing, and to
+                publish, each would have to make it their own.
+              {/if}
             </span>
           {/if}
           <button class="btn-confirm-delete"
