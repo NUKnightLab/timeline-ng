@@ -548,3 +548,25 @@ from `collabId`, which answers "is this shared" and must stay false here.
 
 The hole that remains is [A7]'s: a copy left unpublished long enough for its
 room to be reclaimed loses its images, and nothing warns about that.
+
+**A revoked collaborator gets an empty editor, not a refusal.** Found
+2026-12-02. Opening an invitation link for a room you have been removed from
+puts you in an editor with no content and no explanation, rather than saying
+you no longer have access. It is not a leak — nothing arrives, and the room
+is what refuses — but silence is indistinguishable from a slow connection or
+an empty timeline, and the obvious reading is that the timeline was deleted.
+Two details make it worse than a missing message: the editor stays live, so if
+the owner re-adds you while it is open the content simply appears; and
+anything you typed into that empty editor while locked out is yours, so it
+syncs in when they do. Nothing is corrupted by that — Yjs merges it as it
+would any other offline edit — but neither party asked for it. The fix is for
+the client to tell a refused connection apart from a slow one and say so.
+Relevant to [A4]/[A7] (`docs/phase2-plan.md`), which ask what an unreachable
+or ownerless room should look like from the editor; this is the same question
+with a definite answer available.
+
+**`Esc` should close the Collaborate sheet, and the other overlays with it.**
+Found 2026-12-02. They close by clicking their own control or outside them,
+which is what a mouse does; `Esc` is what the keyboard does, and its absence
+is a small accessibility gap rather than a preference. Worth doing once for
+all of them rather than per sheet.
