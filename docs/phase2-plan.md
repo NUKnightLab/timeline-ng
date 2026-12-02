@@ -634,6 +634,53 @@ no worse than before Stage 7, but silently so.
 
 ---
 
+### Stage 8 — what read-only is for
+
+Found by testing on 2026-12-02, and not a defect to patch: a question the model
+never answered. A read-only collaborator today gets the full editor. They type,
+the document changes in front of them, and the room drops every update with a
+bare `return` (`room.ts`, the write check on an incoming message). No reply, no
+error, nothing on screen. The role reaches the client and is thrown away —
+`loadMembership` keeps `can.publish` and discards `can.write` — so the editor
+could not say so even if it wanted to.
+
+**[P40] Read-only is a viewing mode, not a disabled editor.** The alternative
+considered was greying out the editing controls, which is honest and cheap but
+leaves a reader sitting in chrome built entirely for writing: an event list
+whose purpose is reordering, a settings panel they cannot apply, a media tab
+that uploads to nowhere. Preview is already the thing a reader wants, and it
+already exists. So read-only shows the preview rather than the editor around
+it — not the preview *embedded* among the editor's furniture, which would be
+the same contradiction with fewer buttons.
+
+**[P41] A role change reaches the client through the room's document, the way
+a departure does.** This is the part that has no obvious answer otherwise: the
+owner can promote or demote somebody who is sitting in the editor, and a mode
+that only re-reads its role when a draft opens is wrong for minutes at a time.
+The server already owns a top-level `room` map in the document and already
+writes the owner's departure into it ([P38], [P39]). A role belongs there for
+the same reasons — it syncs by the mechanism already present, it survives a
+client that was offline when it changed, and it needs no second channel.
+
+Three things follow, and none of them is optional:
+
+- It is **stamped with the room**, as [P37a] requires of anything written
+  there. A document is copied and a room is not, so an unstamped role would
+  travel into a fork and demote somebody in a room they own.
+- It is keyed by DID and read only for the signed-in account. This discloses
+  nothing new: the Collaborate sheet already lists every collaborator and
+  their role to everyone in the room.
+- The server stays the enforcement. The document's copy is how the client
+  knows what to show; the write check on an incoming message is what makes it
+  true. A client that ignores its role gains nothing.
+
+**[A8] What happens to what a demoted person has already typed?** Yjs has held
+it locally all along, so promoting them back syncs it across at once — which
+is what happens today, and nobody chose it. Discarding it means deciding their
+local document is not theirs; keeping it means a promotion can deliver edits
+made during a read-only spell that the owner never saw coming. Needs an answer
+before this ships, and it is not obvious.
+
 ## Risks
 
 - **[R1] — retired. Answered by taking the stated fallback.** The bespoke provider was the cheaper
@@ -721,6 +768,8 @@ no worse than before Stage 7, but silently so.
   reconnecting.
 - [P37a] Room state written into a document is stamped with the room, because documents are copied
   and rooms are not.
+- [P40] Read-only is a viewing mode — the preview, not a disabled editor.
+- [P41] A role change travels in the room's document, stamped with the room, as a departure does.
 - [P22] The owner is not a collaborator.
 - [P23] Connections are authorized by capability, not by identity — what keeps [A3] cheap.
 - [P24] Phase 2 retention: promoted drafts live, abandoned ones warn at 12 months, purge at 18.
