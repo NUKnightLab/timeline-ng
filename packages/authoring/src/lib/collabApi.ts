@@ -56,16 +56,24 @@ function httpBase(): string {
  * it is not: the socket handshake is exempt from CORS, so Stage 1 worked
  * perfectly and the first ordinary request failed as "NetworkError" with a
  * 401 in the worker's log from a preflight that carried no credentials.
+ *
+ * A route whose answer depends only on who is asking gets no body at all.
+ * Sending `{}` to one cost nothing visible — the request still succeeded —
+ * but the worker returns its answer without ever reading the stream, and the
+ * runtime logs an uncaught TypeError for the unread body every time. The
+ * `Authorization` header preflights these either way, so dropping
+ * `Content-Type` with the body changes nothing about the round trip.
  */
-async function authorized(path: string, body: unknown): Promise<Response> {
+async function authorized(path: string, body?: unknown): Promise<Response> {
   const token = await mintServiceAuth(COLLAB_DID!, SERVICE_LXM);
+  const sent = body === undefined ? {} : { body: JSON.stringify(body) };
   return fetch(`${httpBase()}${path}`, {
     method: 'POST',
     headers: {
-      'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
     },
-    body: JSON.stringify(body),
+    ...sent,
   });
 }
 
@@ -145,7 +153,7 @@ export interface Membership {
  * at a record in the collaborator's repo.
  */
 export async function membership(collabId: string): Promise<Membership> {
-  const response = await authorized(`/draft/${collabId}/membership`, {});
+  const response = await authorized(`/draft/${collabId}/membership`);
   if (!response.ok) await refuse(response);
   return (await response.json()) as Membership;
 }
@@ -160,7 +168,7 @@ export async function membership(collabId: string): Promise<Membership> {
  * callers do not wait on it and do not report it.
  */
 export async function leaveRoom(collabId: string): Promise<void> {
-  const response = await authorized(`/draft/${collabId}/leave`, {});
+  const response = await authorized(`/draft/${collabId}/leave`);
   if (!response.ok) await refuse(response);
 }
 
@@ -179,7 +187,7 @@ export interface Promotion {
  * people collided.
  */
 export async function promote(collabId: string): Promise<Promotion> {
-  const response = await authorized(`/draft/${collabId}/promote`, {});
+  const response = await authorized(`/draft/${collabId}/promote`);
   if (!response.ok) await refuse(response);
   const body = (await response.json()) as { owner: string };
   return { owner: body.owner, created: response.status === 201 };

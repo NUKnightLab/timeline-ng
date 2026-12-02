@@ -567,9 +567,27 @@ export class DraftRoom implements DurableObject {
     return true;
   }
 
+  /**
+   * Echo the close back, which is what ends a hibernatable socket's lifetime.
+   *
+   * Two things make the obvious one-liner throw on every disconnect. The codes
+   * a peer may *send* are 1000 and 3000-4999 only: 1005 ("no status"), 1006
+   * ("abnormal") and 1015 are what a browser reports locally for a close that
+   * carried no code at all, and passing one back is a TypeError. And the
+   * socket is often already gone by the time we are told it closed, which is
+   * also a throw, for a state this call was only asking to reach.
+   *
+   * Neither failure can be acted on — the socket is closed either way — so the
+   * only cost of letting them escape was an uncaught exception per departure,
+   * logged where nobody reads until something else goes wrong.
+   */
   async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
-    // 1006 is "abnormal closure", which a client may not send back.
-    ws.close(code === 1006 ? 1000 : code, reason);
+    const sendable = code === 1000 || (code >= 3000 && code <= 4999);
+    try {
+      ws.close(sendable ? code : 1000, reason);
+    } catch {
+      // Already closed. That is the outcome, not an error about it.
+    }
   }
 
   /** Send to every socket except the one it came from, if it came from one. */
