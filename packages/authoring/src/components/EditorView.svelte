@@ -49,6 +49,8 @@
      * asked to join one. Temporary, with `?collab=` — see lib/collabSession.ts.
      */
     collabError?: string | null;
+    /** The room refused us — not a connection to wait on. */
+    collabRefused?: boolean;
     /** True when authorizing again would fix it, which turns the note into an offer. */
     collabNeedsAuth?: boolean;
     onreauthorize?: () => void;
@@ -134,7 +136,7 @@
 
   let {
     timelineTitle, titleEvent, entries, selectedId, selectedEvent, isEditingTitle,
-    timeline, atUri, pdsClean, publishStatus, publishTone = 'ok', syncNote = null, syncTone = 'info', collabError = null, collabNeedsAuth = false, onreauthorize,
+    timeline, atUri, pdsClean, publishStatus, publishTone = 'ok', syncNote = null, syncTone = 'info', collabError = null, collabRefused = false, collabNeedsAuth = false, onreauthorize,
     collabEnabled = false, collabId = null, collaborators = {}, collabOwner = null, collabOwnerLeft = false, mediaRoom = null, canInvite = false, collabInviteUrl = null, onpromoted, oncollaborators, ondismissnote, onforkdeleted,
     onreviewincoming = null,
     forkCount = 0, settledForkCount = 0, onreviewfork, onforgetsettledforks,
@@ -642,7 +644,20 @@
     dismiss. It sits above the others because nothing below it is reaching
     anyone else while it is up.
   -->
-  {#if collabError}
+  {#if collabRefused}
+    <!--
+      Said before the connection note, and instead of it: a refused session
+      also fails to connect, and "not connected" would invite the reader to
+      wait for something that is not coming.
+    -->
+    <div class="collab-note collab-note--refused" role="alert">
+      <span>
+        You no longer have access to this timeline. Its owner has removed you,
+        so nothing here is being shared any more. If that was not meant, ask
+        them for the invitation link again.
+      </span>
+    </div>
+  {:else if collabError}
     <div class="collab-note" role="alert">
       {#if collabNeedsAuth}
         <!--

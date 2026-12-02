@@ -7,7 +7,7 @@
   import { generatePoster } from './lib/poster.ts';
   import CollabInviteView from './components/CollabInviteView.svelte';
   import { collabRoom, attachCollab, forgetCollabRoom, CollabUnavailable, type CollabSession } from './lib/collabSession.ts';
-  import { leaveRoom, membership } from './lib/collabApi.ts';
+  import { CollabRequestFailed, leaveRoom, membership } from './lib/collabApi.ts';
   import { collabAvailable, membership as fetchMembership } from './lib/collabApi.ts';
   import { liftRoomMediaIntoRepo } from './lib/mediaUpload.svelte.ts';
   import { handleForDid, recordExists } from './lib/atproto.svelte.ts';
@@ -66,6 +66,16 @@
   let collab: CollabSession | null = null;
   /** Why a collaboration session could not start — almost always "not signed in". */
   let collabError = $state<string | null>(null);
+  /**
+   * The room has refused us, as opposed to not having answered yet.
+   *
+   * Worth its own flag rather than a message in `collabError`, because the
+   * two want opposite things from the reader: a connection error is a wait,
+   * and this is not. An editor that simply stays empty is the worst of both
+   * — indistinguishable from a slow link or a deleted timeline, and the
+   * obvious reading is the wrong one.
+   */
+  let collabRefused = $state(false);
   /** Set when the only thing wrong is a session that predates the rpc: scope. */
   let collabNeedsAuth = $state(false);
   /** This timeline's room, once promoted, and who may edit it. */
@@ -231,12 +241,37 @@
           drafts = listDrafts();
         }
       }
-    } catch {
+    } catch (cause) {
       // Leave it unknown rather than guessing generous: publishing stays off
       // until we have been told we may.
       if (gen !== collabGeneration) return;
       collabIsOwner = false;
+      // A 403 is the room's answer, not a failure to get one. Every other
+      // failure stays quiet and keeps retrying, which is right for a dropped
+      // connection and wrong for this.
+      if (cause instanceof CollabRequestFailed && cause.status === 403) refuseRoom();
     }
+  }
+
+  /**
+   * Stop pretending to be in a room we have been put out of.
+   *
+   * The socket is dropped rather than left retrying. y-websocket reconnects
+   * for as long as it exists, so a refused session that keeps its provider is
+   * one the owner can silently re-open by re-adding the person — and, worse,
+   * anything typed into the empty editor meanwhile syncs in when they do.
+   * Nothing is corrupted by that; Yjs merges it like any offline edit. But
+   * neither party asked for it, and a refusal that quietly becomes an
+   * invitation again is not a refusal.
+   *
+   * The room is forgotten too, so a reload does not silently rejoin. Coming
+   * back is the invitation link's job, which is what it is for.
+   */
+  function refuseRoom(): void {
+    collabRefused = true;
+    collab?.destroy();
+    collab = null;
+    forgetCollabRoom();
   }
 
   /**
@@ -591,6 +626,7 @@
     collabOwner = null;
     membershipReady = null;
     collabOwnerLeft = false;
+    collabRefused = false;
     collabGeneration += 1;
     if (collabId) void ensureMembership(collabId);
     collabError = null;
@@ -1294,6 +1330,7 @@
         collabOwner = null;
         membershipReady = null;
         collabOwnerLeft = false;
+        collabRefused = false;
         collabGeneration += 1;
         try {
           watchRoomState(room);
@@ -1362,6 +1399,7 @@
     collabIsOwner = null;
     membershipReady = null;
     collabOwnerLeft = false;
+    collabRefused = false;
     _unwatchRoom?.();
     _unwatchRoom = null;
     collabGeneration += 1;
@@ -1879,6 +1917,7 @@
 {:else}
   <EditorView
     {collabError}
+    {collabRefused}
     {collabNeedsAuth}
     onreauthorize={handleReauthorize}
     collabEnabled={collabAvailable()}

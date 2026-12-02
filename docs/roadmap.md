@@ -565,6 +565,15 @@ Relevant to [A4]/[A7] (`docs/phase2-plan.md`), which ask what an unreachable
 or ownerless room should look like from the editor; this is the same question
 with a definite answer available.
 
+Fixed the same day. The server was already refusing correctly — 403 on the
+socket upgrade, 4403 on a socket open when the owner removes someone — and
+the client was dropping that on the floor: `loadMembership` caught every
+failure alike, so a definite refusal and a flaky connection produced the same
+silence. A 403 is now told apart from the rest, the provider is destroyed
+rather than left reconnecting, and the room is forgotten so a reload does not
+rejoin. What is still true, and is the point of the fix: the editor you are
+left holding is yours, and it is no longer anybody else's.
+
 **`Esc` should close the Collaborate sheet, and the other overlays with it.**
 Found 2026-12-02. They close by clicking their own control or outside them,
 which is what a mouse does; `Esc` is what the keyboard does, and its absence
