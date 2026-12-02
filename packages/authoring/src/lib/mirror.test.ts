@@ -103,20 +103,76 @@ describe('the case an editor-derived mirror would get wrong', () => {
   });
 });
 
-describe('mirror writes do not feed back', () => {
-  it('settles rather than looping', async () => {
-    const tl = new TimelineDoc();
-    tl.load(timelineWith('<p>H</p>', '<p>Body.</p>'));
+/**
+ * The mirror is written at publish time and not before — phase2-plan.md [P43].
+ *
+ * It used to be rewritten on a microtask after every edit, which made a
+ * keystroke cost two updates instead of one. In a room that was worse than it
+ * sounds: every peer derived the mirror for itself, so each one broadcast its
+ * own agreeing copy, and one person typing cost a round trip per collaborator.
+ */
+describe('editing does not write the mirror', () => {
+  const editBody = (tl: TimelineDoc) => {
     const key = listSlides(tl.doc)[0].key;
     const fragment = slideFragment(slidesMap(tl.doc).get(key)!, BODY_FIELD);
+    ((fragment.get(0) as Y.XmlElement).get(0) as Y.XmlText).insert(0, 'X');
+  };
+
+  it('costs exactly one update per edit, with nothing on the microtask after', async () => {
+    const tl = new TimelineDoc();
+    tl.load(timelineWith('<p>H</p>', '<p>Body.</p>'));
 
     let updates = 0;
     tl.doc.on('update', () => { updates += 1; });
-    ((fragment.get(0) as Y.XmlElement).get(0) as Y.XmlText).insert(0, 'X');
+    editBody(tl);
     await Promise.resolve();
     await Promise.resolve();
 
-    // One update for the edit, one for the mirror write. Not a third.
-    expect(updates).toBe(2);
+    expect(updates).toBe(1);
+  });
+
+  it('does not echo a mirror write back when the edit arrived from elsewhere', async () => {
+    const a = new TimelineDoc();
+    a.load(timelineWith('<p>H</p>', '<p>Body.</p>'));
+    const b = new TimelineDoc();
+    Y.applyUpdate(b.doc, Y.encodeStateAsUpdate(a.doc));
+
+    editBody(a);
+    let fromB = 0;
+    b.doc.on('update', () => { fromB += 1; });
+    Y.applyUpdate(b.doc, Y.encodeStateAsUpdate(a.doc));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // Applying a remote update raises `update` on the receiving doc once.
+    // Anything beyond that is this peer rebroadcasting derived state.
+    expect(fromB).toBe(1);
+  });
+
+  it('shows the new prose in the snapshot without waiting for a flush', () => {
+    const a = new TimelineDoc();
+    a.load(timelineWith('<p>H</p>', '<p>Body.</p>'));
+    const b = new TimelineDoc();
+    Y.applyUpdate(b.doc, Y.encodeStateAsUpdate(a.doc));
+
+    editBody(a);
+    Y.applyUpdate(b.doc, Y.encodeStateAsUpdate(a.doc));
+
+    // Synchronously, with no microtask in between: the window where the
+    // snapshot still held the pre-edit mirror is what showed a collaborator a
+    // blank field mid-keystroke.
+    expect(b.timeline.events[0].text?.text).toContain('XBody.');
+  });
+
+  it('writes the mirror at the publish boundary', () => {
+    const tl = new TimelineDoc();
+    tl.load(timelineWith('<p>H</p>', '<p>Body.</p>'));
+    const key = listSlides(tl.doc)[0].key;
+    editBody(tl);
+
+    const stored = () => (slidesMap(tl.doc).get(key)!.get('text') as Y.Map<unknown>).get('text');
+    expect(stored()).toBe('<p>Body.</p>');
+    expect(tl.toTimeline().events[0].text?.text).toContain('XBody.');
+    expect(stored()).toContain('XBody.');
   });
 });

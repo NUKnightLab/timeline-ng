@@ -115,9 +115,31 @@ export class TimelineDoc {
   #canUndo = $state(false);
   #canRedo = $state(false);
 
-  /** Fragments whose HTML mirror is out of date. */
-  #staleMirrors = new Set<Y.XmlFragment>();
-  #mirrorScheduled = false;
+  /**
+   * Serialized HTML per fragment, dropped the moment that fragment changes.
+   *
+   * This is the whole of the performance story for reading prose from the
+   * fragment rather than from the mirror: a `#sync()` after one keystroke
+   * re-serializes the one field that was typed into and takes every other
+   * field off the cache. Weak, because a fragment outlives this map only when
+   * its slide has been deleted, and then neither should be kept alive.
+   */
+  #proseCache = new WeakMap<Y.XmlFragment, string>();
+
+  /**
+   * Fragments edited since the last `flushMirrors`, and so no longer described
+   * by their mirror.
+   *
+   * Reading needs this, not just writing. A fragment that nobody has touched
+   * is still exactly the HTML it was seeded from, and serializing it anyway
+   * would round-trip it through ProseMirror — turning a headline stored as
+   * `First` into `<p>First</p>` on a slide no one edited. That is not a
+   * cosmetic difference: the snapshot is compared by value against the
+   * published record to decide whether the document is dirty, and against
+   * incoming changes to decide whether a row is still outstanding. So prose
+   * comes from the mirror until there is a reason for it not to.
+   */
+  #dirtyProse = new Set<Y.XmlFragment>();
 
   /**
    * Bumped whenever the document changes other than by this author's typing.
@@ -142,17 +164,26 @@ export class TimelineDoc {
     this.#sync();
   };
 
+  /**
+   * Drop the cached HTML of every fragment this transaction touched.
+   *
+   * Yjs emits `afterTransaction` *before* `update` — verified, not assumed —
+   * and `#onUpdate` is what rebuilds the snapshot. So invalidating here means
+   * the snapshot is never built from prose that has already changed. The
+   * microtask this replaces could not promise that: it wrote the mirror one
+   * tick *after* the snapshot had been rebuilt from the old value, which is
+   * why a remote edit could land as a blank field for a frame.
+   *
+   * Only the fragments that actually changed, which is the point: a whole-
+   * document pass would serialize every field on the timeline per keystroke.
+   */
   #onAfterTransaction = (tr: Y.Transaction) => {
     if (tr.origin === MIRROR_ORIGIN) return;
     for (const type of tr.changed.keys()) {
       const fragment = enclosingFragment(type);
-      if (fragment) this.#staleMirrors.add(fragment);
-    }
-    // Only the fragments that actually changed, which is the point: a whole-
-    // document pass would serialize every field on the timeline per keystroke.
-    if (this.#staleMirrors.size > 0 && !this.#mirrorScheduled) {
-      this.#mirrorScheduled = true;
-      queueMicrotask(() => this.flushMirrors());
+      if (!fragment) continue;
+      this.#dirtyProse.add(fragment);
+      this.#proseCache.delete(fragment);
     }
   };
 
@@ -196,26 +227,55 @@ export class TimelineDoc {
     this.doc.destroy();
   }
 
+  /**
+   * The live HTML of one fragment-backed field, cached until it changes.
+   *
+   * An arrow property rather than a method so it can be handed to `readSlide`
+   * as a plain function without binding games.
+   */
+  #prose = (slide: Y.Map<unknown>, field: RichTextField): string => {
+    const fragment = slide.get(field.fragmentKey);
+    if (!(fragment instanceof Y.XmlFragment)) return '';
+    if (!this.#dirtyProse.has(fragment)) {
+      const text = slide.get('text');
+      const stored = text instanceof Y.Map ? text.get(field.mirrorField) : undefined;
+      return typeof stored === 'string' ? stored : '';
+    }
+    const cached = this.#proseCache.get(fragment);
+    if (cached !== undefined) return cached;
+    const html = fragmentToHtml(fragment, schemaFor(field.options));
+    this.#proseCache.set(fragment, html);
+    return html;
+  };
+
   #refreshHistory = () => {
     this.#canUndo = this.#history.undoStack.length > 0;
     this.#canRedo = this.#history.redoStack.length > 0;
   };
 
   /**
-   * Bring every stale HTML mirror back in step with its fragment.
+   * Write every fragment's HTML into its mirror, so the document can be read
+   * as a timeline by something that does not know about fragments.
    *
-   * Runs on a microtask after an edit, and synchronously before anything reads
-   * the document as a timeline. Deriving here rather than in the editor is what
+   * Called at the publish boundaries and nowhere else — `markClean`, `rebase`
+   * and `toTimeline` — which is the change [P43] makes. It used to run on a
+   * microtask after every edit, and because each peer derived the mirror
+   * independently, each peer also broadcast it: a single keystroke produced
+   * one update for the fragment and one more per collaborator for the mirror
+   * they all agreed on. Deriving here rather than in the editor is still what
    * makes the mirror correct under concurrent edits and under undo — see
    * richtext.ts and phase1-plan.md [P10].
+   *
+   * Still only the fragments that have actually been edited. A whole-document
+   * pass would rewrite untouched prose into whatever ProseMirror serializes it
+   * as, which changes the published record on slides nobody opened.
    */
   flushMirrors(): void {
-    this.#mirrorScheduled = false;
-    if (this.#staleMirrors.size === 0) return;
-    const stale = [...this.#staleMirrors];
-    this.#staleMirrors.clear();
+    if (this.#dirtyProse.size === 0) return;
+    const dirty = [...this.#dirtyProse];
+    this.#dirtyProse.clear();
     this.doc.transact(() => {
-      for (const fragment of stale) {
+      for (const fragment of dirty) {
         const located = locateFragment(fragment);
         if (!located) continue;   // the slide was deleted out from under it
         setMirror(located.slide, located.field.mirrorField, fragmentToHtml(fragment, schemaFor(located.field.options)));
@@ -224,8 +284,8 @@ export class TimelineDoc {
   }
 
   #sync(): void {
-    this.#entries = listSlides(this.doc);
-    this.#titleEvent = hasTitleSlide(this.doc) ? readSlide(titleMap(this.doc)) : null;
+    this.#entries = listSlides(this.doc, this.#prose);
+    this.#titleEvent = hasTitleSlide(this.doc) ? readSlide(titleMap(this.doc), this.#prose) : null;
     this.#settings = readSettings(this.doc);
     this.#meta = readMeta(this.doc);
   }

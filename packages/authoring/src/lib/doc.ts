@@ -48,8 +48,13 @@ const GROUP_FIELDS = ['start_date', 'end_date', 'text', 'media', 'background'] a
  * authors' edits merge into. The string is a derived mirror, kept because the
  * published record carries HTML (§3.1) and because a Phase 3 server must be
  * able to materialize a record without knowing the ProseMirror schema (§10.6).
- * It is also what `readSlide` reads, so that rebuilding the editor's snapshot
- * costs a string lookup rather than an HTML serialization per field.
+ *
+ * **The mirror is written at publish time and not before** ([P43]). It used to
+ * be rewritten after every edit, which made it a second copy of the prose
+ * inside the shared document — and since every peer derived it independently,
+ * every peer rewrote it, so one keystroke cost a round trip per collaborator
+ * and the snapshot was briefly stale in between. While a document is open,
+ * `readSlide` takes prose from the fragment through a `ProseSource` instead.
  *
  * Keeping the mirror true to the fragment is the bridge's job, not this
  * module's: see `doc.svelte.ts`. Nothing outside that should ever write these
@@ -61,6 +66,21 @@ export const RICH_TEXT_FIELDS = [
 ] as const;
 
 export type RichTextField = (typeof RICH_TEXT_FIELDS)[number];
+
+/**
+ * Where a fragment-backed field's HTML comes from while the document is open.
+ *
+ * The mirror strings in the `text` group are only written at publish time
+ * now ([P43]), so between publishes they are stale by design and reading a
+ * slide needs somewhere else to get prose from. `TimelineDoc` supplies a
+ * source backed by a per-fragment cache, which is what keeps this as cheap as
+ * the string lookup it replaces: a fragment is re-serialized only after it
+ * has actually changed.
+ *
+ * Omit it and `readSlide` reads the mirrors, which is what the publish path
+ * wants — there the mirrors have just been materialized and are the truth.
+ */
+export type ProseSource = (slide: Y.Map<unknown>, field: RichTextField) => string;
 type GroupField = (typeof GROUP_FIELDS)[number];
 
 /** Slide fields that are plain scalars. */
@@ -447,7 +467,38 @@ function readGroup<T>(slide: Y.Map<unknown>, name: string): T | undefined {
   return out as T;
 }
 
-export function readSlide(slide: Y.Map<unknown>): TLEvent {
+/**
+ * The `text` group with every fragment-backed field replaced by its live HTML.
+ *
+ * Returns the group it was given, unchanged and by identity, when no
+ * fragment-backed field differs from its mirror. That matters: the snapshot
+ * built from these objects is compared by value to decide whether the
+ * document is dirty, and handing back a fresh object per read would make
+ * every read look like an edit.
+ */
+function withLiveProse(slide: Y.Map<unknown>, text: TLText | undefined, prose: ProseSource): TLText | undefined {
+  let out = text;
+  for (const field of RICH_TEXT_FIELDS) {
+    if (!(slide.get(field.fragmentKey) instanceof Y.XmlFragment)) continue;
+    const html = prose(slide, field);
+    const current = (out as Record<string, unknown> | undefined)?.[field.mirrorField];
+    // Empty prose is an absent key, not an empty string — the same rule
+    // `setMirror` follows, so that a field cleared here and a field cleared at
+    // publish time produce the same timeline.
+    if (html === '') {
+      if (current === undefined) continue;
+      out = { ...(out as Record<string, unknown>) } as TLText;
+      delete (out as Record<string, unknown>)[field.mirrorField];
+    } else {
+      if (current === html) continue;
+      out = { ...((out ?? {}) as Record<string, unknown>) } as TLText;
+      (out as Record<string, unknown>)[field.mirrorField] = html;
+    }
+  }
+  return out && Object.keys(out).length === 0 ? undefined : out;
+}
+
+export function readSlide(slide: Y.Map<unknown>, prose?: ProseSource): TLEvent {
   const event: TLEvent = {};
   for (const field of SCALAR_FIELDS) {
     const v = slide.get(field);
@@ -455,7 +506,8 @@ export function readSlide(slide: Y.Map<unknown>): TLEvent {
   }
   const start = readGroup<TLDateInput>(slide, 'start_date');
   const end = readGroup<TLDateInput>(slide, 'end_date');
-  const text = readGroup<TLText>(slide, 'text');
+  const stored = readGroup<TLText>(slide, 'text');
+  const text = prose ? withLiveProse(slide, stored, prose) : stored;
   const media = readGroup<TLMedia>(slide, 'media');
   const background = readGroup<TLBackground>(slide, 'background');
   if (start) event.start_date = start;
@@ -480,10 +532,10 @@ function compareEntries(a: SlideEntry, b: SlideEntry): number {
 }
 
 /** Every slide with its internal key, in display order. */
-export function listSlides(doc: Y.Doc): SlideEntry[] {
+export function listSlides(doc: Y.Doc, prose?: ProseSource): SlideEntry[] {
   const entries: SlideEntry[] = [];
   for (const [key, slide] of slidesMap(doc).entries()) {
-    entries.push({ key, event: readSlide(slide) });
+    entries.push({ key, event: readSlide(slide, prose) });
   }
   return entries.sort(compareEntries);
 }

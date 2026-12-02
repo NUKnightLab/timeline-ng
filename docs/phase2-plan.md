@@ -701,6 +701,48 @@ person it is about, and a removal writes no role at all. The stamp check that
 rule, easy to forget, and the whole of what stops a fork telling its new
 collaborators that its owner has left.
 
+### Stage 9 — the mirror stops being shared state
+
+**[P43] The HTML mirror is written at publish time and not before.** Prose
+lives twice: as a `Y.XmlFragment` that merges, and as an HTML string in the
+slide's `text` group that the published record carries ([P10]). Until now the
+bridge rewrote that string on a microtask after every transaction, which made
+it a second copy of the prose *inside the shared document*. Every peer derived
+it, so every peer broadcast it: one person typing one character produced one
+update for the fragment and one more from each collaborator, all converging on
+a string they already agreed about. The cost grew with the size of the room,
+which is why two people felt fine and three did not.
+
+It also opened a window. Yjs emits `afterTransaction` before `update`, and
+`#onUpdate` is what rebuilds the snapshot — so the snapshot was rebuilt from a
+mirror that the microtask had not yet corrected. A collaborator who retyped
+over a selection could be seen, for a frame, as having emptied the field. The
+title had a slower version of the same problem: it derives from the title
+slide's headline *mirror*, so for a collaborator it could not update until a
+mirror write crossed the network, and arrived in lumps rather than per
+keystroke.
+
+So the mirror is no longer read while the document is open. `readSlide` takes
+an optional `ProseSource`, and `TimelineDoc` supplies one: prose comes from the
+fragment, cached per fragment and invalidated in `afterTransaction` — before
+the snapshot is rebuilt, which is the whole fix for the blank frame.
+
+**Untouched prose still comes from the mirror.** This is the part worth
+keeping: a fragment nobody has edited is exactly the HTML it was seeded from,
+and serializing it anyway round-trips it through ProseMirror, turning a
+headline stored as `First` into `<p>First</p>` on a slide no one opened. That
+is not cosmetic. The snapshot is compared by value against the published record
+to decide whether the document is dirty, and against incoming changes to decide
+whether a row is still outstanding, so normalizing untouched prose would mark
+clean documents dirty and settled rows unsettled. `flushMirrors` keeps its
+targeted pass for the same reason: only the fragments actually edited are
+written, and only at `markClean`, `rebase` and `toTimeline`.
+
+**Built 2026-12-02.** Tested in `mirror.test.ts`: an edit costs exactly one
+update, a peer receiving a remote edit broadcasts nothing back, the snapshot
+carries the new prose synchronously, and the mirror lands at the publish
+boundary.
+
 ## Risks
 
 - **[R1] — retired. Answered by taking the stated fallback.** The bespoke provider was the cheaper
@@ -791,6 +833,7 @@ collaborators that its owner has left.
 - [P40] Read-only is a viewing mode — the preview, not a disabled editor.
 - [P41] A role change travels in the room's document, stamped with the room, as a departure does.
 - [P42] The connection enforces a role; the document only tells the editor what to offer.
+- [P43] The HTML mirror is written at publish time, not after every edit; prose is read from the fragment.
 - [P22] The owner is not a collaborator.
 - [P23] Connections are authorized by capability, not by identity — what keeps [A3] cheap.
 - [P24] Phase 2 retention: promoted drafts live, abandoned ones warn at 12 months, purge at 18.
