@@ -632,7 +632,7 @@
         This one is about who may edit the draft — different audience, different
         lifetime, and conflating them is how "share" comes to mean two things.
       -->
-      {#if collabEnabled}
+      {#if collabEnabled && !collabRefused}
       <button class="button button-complement btn-collab"
         bind:this={collabButtonEl}
         onclick={() => { showPreview = false; showShare = false; showCollab = !showCollab; }}
@@ -667,9 +667,9 @@
     -->
     <div class="collab-note collab-note--refused" role="alert">
       <span>
-        You no longer have access to this timeline. Its owner has removed you,
-        so nothing here is being shared any more. If that was not meant, ask
-        them for the invitation link again.
+        You have been removed from this timeline. What is on screen is your own
+        copy — you can go on editing it, but nothing here reaches anyone else
+        now. If that was not meant, ask for the invitation link again.
       </span>
     </div>
   {:else if collabError}
@@ -779,7 +779,13 @@
   {/if}
 
   <!-- ── Publish drawer ──────────────────────────────────────────────────────── -->
-  {#if showCollab && collabEnabled}
+  <!--
+    Nothing to manage once the room has refused us: the sheet can only ask the
+    server who is here, and the server will not say. Shown anyway it is a
+    heading over an empty list, which reads as "nobody is collaborating"
+    rather than "you may not ask".
+  -->
+  {#if showCollab && collabEnabled && !collabRefused}
     <div class="share-panel">
       <CollaborationPanel
         {collabId}

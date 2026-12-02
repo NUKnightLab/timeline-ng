@@ -267,6 +267,17 @@
    * The room is forgotten too, so a reload does not silently rejoin. Coming
    * back is the invitation link's job, which is what it is for.
    */
+  /**
+   * A refusal handler tied to the session that asked for it.
+   *
+   * The close can arrive at any time, including after this draft has been
+   * closed and another opened, and acting on it then would put a note about
+   * somewhere else on screen.
+   */
+  function refusalFor(gen: number): () => void {
+    return () => { if (gen === collabGeneration) refuseRoom(); };
+  }
+
   function refuseRoom(): void {
     collabRefused = true;
     collab?.destroy();
@@ -633,7 +644,7 @@
     collabNeedsAuth = false;
     if (collabId) {
       watchRoomState(collabId);
-      void attachCollab(tldoc.doc, collabId)
+      void attachCollab(tldoc.doc, collabId, refusalFor(collabGeneration))
         .then((session) => (collab = session))
         .catch((cause) => {
           collabError = cause instanceof Error ? cause.message : String(cause);
@@ -1334,7 +1345,7 @@
         collabGeneration += 1;
         try {
           watchRoomState(room);
-          collab = await attachCollab(tldoc.doc, room);
+          collab = await attachCollab(tldoc.doc, room, refusalFor(collabGeneration));
           await keepJoinedRoom(room);
         } catch (cause) {
           collabError = cause instanceof Error ? cause.message : String(cause);
@@ -1443,7 +1454,7 @@
     if (docId) noteDraft({ id: docId, title: timelineTitle, collabId: id, atUri: atUri ?? undefined, clean: pdsClean });
     drafts = listDrafts();
     try {
-      collab = await attachCollab(tldoc.doc, id);
+      collab = await attachCollab(tldoc.doc, id, refusalFor(collabGeneration));
       collabError = null;
       collabNeedsAuth = false;
     } catch (cause) {

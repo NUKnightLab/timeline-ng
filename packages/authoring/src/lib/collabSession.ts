@@ -104,6 +104,9 @@ const ROOM_KEY = 'tl-collab-room';
  * `tl-post-auth-view` and `tl-current-doc` across the same round trip; this is
  * the same idea for a session that has no draft id to restore.
  */
+/** The close code the room uses for "you are not on this list any more". */
+const REFUSED_CODE = 4403;
+
 export function collabRoom(search = window.location.search): string | null {
   if (!COLLAB_URL) return null;
   const fromUrl = new URLSearchParams(search).get('collab');
@@ -176,7 +179,11 @@ export function forgetCollabRoom(): void {
  * The import is dynamic so that `y-websocket` stays out of the bundle for
  * every build that does not set `VITE_COLLAB_URL`.
  */
-export async function attachCollab(doc: Y.Doc, room: string): Promise<CollabSession> {
+export async function attachCollab(
+  doc: Y.Doc,
+  room: string,
+  onRefused?: () => void,
+): Promise<CollabSession> {
   if (!COLLAB_DID) throw new Error('VITE_COLLAB_DID is not set.');
   const { WebsocketProvider } = await import('y-websocket');
   // y-websocket joins its two arguments with a slash, so the base carries the
@@ -216,6 +223,23 @@ export async function attachCollab(doc: Y.Doc, room: string): Promise<CollabSess
   };
   provider.on('status', (event: { status: string }) => {
     if (event.status === 'disconnected') refresh();
+  });
+
+  /**
+   * The room putting us out, as opposed to the connection dropping.
+   *
+   * The server closes a removed collaborator's socket with 4403, and a socket
+   * whose token has run out with 4401. They look identical to y-websocket,
+   * which reconnects from both — right for the second, where re-minting is
+   * the whole repair, and wrong for the first, where there is nothing to come
+   * back to and retrying forever is how a removal comes out as silence.
+   *
+   * Only the close is watched, not the refused upgrade: a browser is not told
+   * why a websocket handshake failed, by design, so the 403 that refuses a
+   * fresh join has to be read from the membership request instead.
+   */
+  provider.on('connection-close', (event: CloseEvent | null) => {
+    if (event?.code === REFUSED_CODE) onRefused?.();
   });
 
   return {
