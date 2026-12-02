@@ -1,3 +1,20 @@
+<script module lang="ts">
+  /**
+   * What deleting a shared draft means for the people left behind.
+   *
+   * Two outcomes, and they are nearly opposites, so one sentence cannot serve
+   * both. The owner's copy *is* the timeline: deleting it ends the tenancy of
+   * the room and everyone else is left holding a copy nobody can publish. A
+   * collaborator's copy is a way in to a room that carries on without them —
+   * their edits are already in it, and the owner notices nothing.
+   */
+  export type DeletedShare =
+    | { kind: 'host'; others: number }
+    | { kind: 'guest'; owner: string | null }
+    | { kind: 'unknown' }
+    | null;
+</script>
+
 <script lang="ts">
   import { fromTL3, fromTL3CSV, normalizeTimelineSourceUrl, parseTimelineText } from '@knight-lab/timeline-ng-core';
   import type { TLTimeline } from '@knight-lab/timeline-ng-core';
@@ -74,7 +91,7 @@
     /** The row's own position, so the undo card can take its place. */
     ondeletedraft: (id: string, index: number) => void;
     /** How many people share the draft just deleted, once the room has said. */
-    deletedDraftShared?: number | 'unknown' | null;
+    deletedDraftShared?: DeletedShare;
     /**
      * A draft just deleted, with the position its row had. Undo is on offer
      * while this is set; `deletedDraftsLeaving` fades the card out in place
@@ -628,19 +645,27 @@
             room rather than by them. Said while undo is still up, because
             this is the only moment it can still be taken back.
           -->
-          {#if deletedDraftShared === 'unknown'}
+          {#if deletedDraftShared?.kind === 'unknown'}
             <span class="draft-undo__meta draft-undo__shared">
-              It was shared, and the collaboration server could not say with whom.
+              It was shared, and the collaboration server could not say what that
+              means for anyone else.
             </span>
-          {:else if typeof deletedDraftShared === 'number' && deletedDraftShared > 0}
+          {:else if deletedDraftShared?.kind === 'guest'}
             <span class="draft-undo__meta draft-undo__shared">
-              {#if deletedDraftShared === 1}
+              This was your copy of a timeline
+              {#if deletedDraftShared.owner}“{deletedDraftShared.owner}”{:else}someone else{/if}
+              owns. Their timeline is untouched and your edits stay in it — what
+              you lose is your way back in.
+            </span>
+          {:else if deletedDraftShared?.kind === 'host' && deletedDraftShared.others > 0}
+            <span class="draft-undo__meta draft-undo__shared">
+              {#if deletedDraftShared.others === 1}
                 One person was collaborating on it. They keep their copy and can
                 go on editing — to publish it, they would have to make it their own.
               {:else}
-                {deletedDraftShared} people were collaborating on it. They keep their
-                copies and can go on editing — to publish, each would have to make it
-                their own.
+                {deletedDraftShared.others} people were collaborating on it. They keep
+                their copies and can go on editing — to publish, each would have to
+                make it their own.
               {/if}
             </span>
           {/if}

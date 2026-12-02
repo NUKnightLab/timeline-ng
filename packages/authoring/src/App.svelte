@@ -26,6 +26,7 @@
   import { reconcile } from './lib/reconcile.ts';
   import type { ThreeWay } from './lib/threeWay.ts';
   import HomeView from './components/HomeView.svelte';
+  import type { DeletedShare } from './components/HomeView.svelte';
   import EditorView from './components/EditorView.svelte';
   import ConflictChoice from './components/ConflictChoice.svelte';
   import ForkPullList from './components/ForkPullList.svelte';
@@ -1508,18 +1509,29 @@
    * the "are you sure" moment, it is already on screen, and it is the only one
    * of the two that can be taken back.
    */
-  let deletedDraftShared = $state<number | 'unknown' | null>(null);
+  let deletedDraftShared = $state<DeletedShare>(null);
 
   function handleDeleteDraft(id: string, index: number) {
     // A second delete while a card is up commits the first rather than losing
     // track of it: one card, one offer.
     commitDeletedDrafts();
     deletedDraftShared = null;
-    const sharedRoom = drafts.find((d) => d.id === id)?.collabId;
+    const entry = drafts.find((d) => d.id === id);
+    const sharedRoom = entry?.collabId;
     if (sharedRoom) {
+      // Said at once where the draft already knows whose it is, because the
+      // card is only up for the length of the undo window and a warning that
+      // arrives after the offer has gone was never a warning.
+      const whose = entry?.ownerHandle ?? null;
+      if (entry?.ownerDid) deletedDraftShared = { kind: 'guest', owner: whose };
       void membership(sharedRoom).then(
-        (m) => { if (deletedDrafts?.entries[0]?.id === id) deletedDraftShared = Object.keys(m.collaborators).length; },
-        () => { if (deletedDrafts?.entries[0]?.id === id) deletedDraftShared = 'unknown'; },
+        (m) => {
+          if (deletedDrafts?.entries[0]?.id !== id) return;
+          deletedDraftShared = m.can.publish
+            ? { kind: 'host', others: Object.keys(m.collaborators).length }
+            : { kind: 'guest', owner: whose };
+        },
+        () => { if (deletedDrafts?.entries[0]?.id === id) deletedDraftShared = { kind: 'unknown' }; },
       );
     }
     // The deleted draft may still be what a reload would reopen, and reopening
