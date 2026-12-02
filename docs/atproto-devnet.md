@@ -350,6 +350,26 @@ For production, set `VITE_ATPROTO_CLIENT_ID=https://your-domain.com/client-metad
 
 The `atproto-devnet` init container seeds accounts defined in `src/atproto-devnet/data/accounts.json`. Typical defaults from that project: `alice.devnet.test` / `alice-devnet-pass`, `bob.devnet.test` / `bob-devnet-pass`.
 
+`carol.devnet.test` / `carol-devnet-pass` was added on 2026-12-02, to test a
+collaboration with more than one collaborator — two accounts cannot tell "the
+list updated" from "the one row I was watching changed".
+
+**Adding another takes an invite code**, because the PDS reports
+`inviteCodeRequired: true` and registration is closed. The admin password is
+not in the devnet repo's `.env`; it reaches the container through compose, so
+read it from there:
+
+```sh
+ADMIN=$(docker exec timeline-ng-pds-1 printenv PDS_ADMIN_PASSWORD)
+curl -s -u "admin:$ADMIN" -H 'Content-Type: application/json' --data '{"useCount":1}' \
+  http://localhost:3001/xrpc/com.atproto.server.createInviteCode
+```
+
+Then `com.atproto.server.createAccount` with that code, a `*.devnet.test`
+handle and any email. Add the new account to `accounts.json` afterwards so a
+rebuilt devnet still has it — creating it through the API does not write that
+file, and nothing else records the DID.
+
 When signing in through the browser OAuth flow, use the handle (e.g. `alice.devnet.test`).
 
 ---
