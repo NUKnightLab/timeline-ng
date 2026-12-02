@@ -1613,7 +1613,11 @@
           if (deletedDrafts?.entries[0]?.id !== id) return;
           deletedDraftShared = m.can.publish
             ? { kind: 'host', others: Object.keys(m.collaborators).length }
-            : { kind: 'guest', owner: whose };
+            // A guest whose owner has already gone is not rejoining a going
+            // concern, and the editor has already told them so.
+            : m.ownerLeft
+              ? { kind: 'orphan' }
+              : { kind: 'guest', owner: whose };
         },
         () => { if (deletedDrafts?.entries[0]?.id === id) deletedDraftShared = { kind: 'unknown' }; },
       );

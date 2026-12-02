@@ -7,10 +7,18 @@
    * the room and everyone else is left holding a copy nobody can publish. A
    * collaborator's copy is a way in to a room that carries on without them —
    * their edits are already in it, and the owner notices nothing.
+   *
+   * `orphan` is a guest whose owner has already gone ([P33a]). The guest
+   * sentence is not false there, but it is the wrong reassurance: it describes
+   * rejoining a collaboration that is still running, and what this person
+   * would rejoin is a room nobody can publish from. They were told as much in
+   * the editor, so saying it differently here is a contradiction they have to
+   * resolve themselves.
    */
   export type DeletedShare =
     | { kind: 'host'; others: number }
     | { kind: 'guest'; owner: string | null }
+    | { kind: 'orphan' }
     | { kind: 'unknown' }
     | null;
 </script>
@@ -665,6 +673,17 @@
             <span class="draft-undo__meta draft-undo__shared">
               Your edits stay in it, and you can rejoin from the same
               invitation link.
+            </span>
+          {:else if deletedDraftShared?.kind === 'orphan'}
+            <!--
+              The owner left before this. Deleting the copy they would have had
+              to make their own to publish is the whole of what happens here,
+              so it is the part worth saying.
+            -->
+            <span class="draft-undo__meta draft-undo__shared">
+              Its owner has already left, so nothing in it can be published
+              until somebody makes it their own. Your edits stay in the room,
+              and you can rejoin from the same invitation link.
             </span>
           {:else if deletedDraftShared?.kind === 'host' && deletedDraftShared.others > 0}
             <span class="draft-undo__meta draft-undo__shared">
