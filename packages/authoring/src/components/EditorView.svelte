@@ -667,9 +667,10 @@
     -->
     <div class="collab-note collab-note--refused" role="alert">
       <span>
-        You have been removed from this timeline. What is on screen is your own
-        copy — you can go on editing it, but nothing here reaches anyone else
-        now. If that was not meant, ask for the invitation link again.
+        You have been removed from this timeline. The copy on screen is yours,
+        but it reaches nobody else now and only its owner can publish it. To
+        keep this version, download it from Share. If the removal was not
+        meant, ask for the invitation link again.
       </span>
     </div>
   {:else if collabError}
