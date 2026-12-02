@@ -1321,45 +1321,6 @@
    * something is wrong rather than pending: nothing this person types is
    * reaching anybody.
    */
-  /*
-   * The reader's screen: the timeline and nothing else. Deliberately not the
-   * editor grid — no sidebar column to leave empty, because an empty column
-   * is a missing thing rather than an absent one.
-   */
-  .app-main--reader {
-    display: block;
-    overflow: auto;
-    background: #0e1012;
-  }
-
-  .reader-stage {
-    display: flex;
-    justify-content: center;
-    padding: 1.25rem;
-    min-height: 100%;
-    box-sizing: border-box;
-  }
-
-  .reader-stage__player {
-    flex: 1 1 auto;
-    max-width: 1200px;
-    display: flex;
-    /* The player sizes itself to its box; without a height it collapses. */
-    min-height: 32rem;
-  }
-
-  .reader-stage__player .preview-iframe {
-    flex: 1 1 auto;
-    border: 1px solid #2a2c2e;
-    border-radius: 6px;
-    background: #fff;
-  }
-
-  /*
-   * Says the role rather than marking the absences. Everything a reader
-   * cannot do is simply not there, which is quiet enough to read as a bug;
-   * this is the one place the mode is named.
-   */
   .reader-badge {
     padding: 0.2rem 0.6rem;
     border: 1px solid #3a3d40;
@@ -1603,6 +1564,50 @@
     flex: 1;
     min-height: 0;
   }
+
+  /*
+   * The reader's screen: the timeline and nothing else. Deliberately not the
+   * editor grid — no sidebar column to leave empty, because an empty column
+   * is a missing thing rather than an absent one.
+   *
+   * It has to follow `.app-main`, not precede it: same specificity, so source
+   * order decides, and written above it the grid won and put the whole player
+   * in the 200px sidebar track.
+   */
+  .app-main--reader {
+    display: block;
+    overflow: auto;
+    background: #0e1012;
+  }
+
+  .reader-stage {
+    display: flex;
+    justify-content: center;
+    padding: 1.25rem;
+    min-height: 100%;
+    box-sizing: border-box;
+  }
+
+  .reader-stage__player {
+    flex: 1 1 auto;
+    max-width: 1200px;
+    display: flex;
+    /* The player sizes itself to its box; without a height it collapses. */
+    min-height: 32rem;
+  }
+
+  .reader-stage__player .preview-iframe {
+    flex: 1 1 auto;
+    border: 1px solid #2a2c2e;
+    border-radius: 6px;
+    background: #fff;
+  }
+
+  /*
+   * Says the role rather than marking the absences. Everything a reader
+   * cannot do is simply not there, which is quiet enough to read as a bug;
+   * this is the one place the mode is named.
+   */
 
   .app-sidebar {
     background: #fff;
