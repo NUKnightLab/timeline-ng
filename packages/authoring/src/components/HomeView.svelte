@@ -634,9 +634,14 @@
             </span>
           {:else if typeof deletedDraftShared === 'number' && deletedDraftShared > 0}
             <span class="draft-undo__meta draft-undo__shared">
-              {deletedDraftShared === 1 ? 'One person was' : `${deletedDraftShared} people were`}
-              collaborating on it. {deletedDraftShared === 1 ? 'They keep their copy' : 'They keep their copies'}
-              and can go on editing, but nobody can publish it now.
+              {#if deletedDraftShared === 1}
+                One person was collaborating on it. They keep their copy and can
+                go on editing — to publish it, they would have to make it their own.
+              {:else}
+                {deletedDraftShared} people were collaborating on it. They keep their
+                copies and can go on editing — to publish, each would have to make it
+                their own.
+              {/if}
             </span>
           {/if}
         </span>

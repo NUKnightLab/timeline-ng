@@ -691,7 +691,8 @@
     if (collabOwnerLeft && collabIsOwner === false) {
       const whose = untrack(() => drafts.find((d) => d.id === docId)?.ownerHandle);
       syncNote = `${whose ? `“${whose}”` : 'The owner'} has deleted their copy and left this timeline. `
-        + 'It stays in your list and you can keep editing it with anyone else here, but nobody can publish it now.';
+        + 'It stays in your list and you can keep editing it with anyone else here. '
+        + 'To publish it, make it your own copy.';
       syncTone = 'alarm';
       _sayingOwnerLeft = true;
       return;
