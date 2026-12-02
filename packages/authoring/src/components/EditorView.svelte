@@ -283,21 +283,33 @@
     );
   });
 
-  // Escape closes the share drawer, which is an inline panel rather than a
-  // dialog: it never takes focus, so a listener on the window is the only thing
-  // that could hear the key. The preview used to be dismissed from here too,
-  // and that was all that kept Escape working for it; now that it takes focus
-  // it handles its own key through `modalDialog`, which also reaches it when
-  // focus is on something inside it.
+  // Escape closes either drawer. They are inline panels rather than dialogs:
+  // neither takes focus, so a listener on the window is the only thing that
+  // could hear the key. The real dialogs here — the conflict choice, the pull
+  // list, the media editor — take focus and handle their own Escape through
+  // `modalDialog`, which also reaches them when focus is on something inside.
+  //
+  // The preview used to be dismissed from here too, and that was all that kept
+  // Escape working for it; it now takes focus and uses `modalDialog` as well.
+  //
+  // Focus goes back to the button that opened the drawer. A drawer that never
+  // took focus has not moved it, but the key still has to leave the reader
+  // somewhere deliberate, and the control they pressed is where they were.
   $effect(() => {
-    if (!showShare) return;
+    if (!showShare && !showCollab) return;
     const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') showShare = false;
+      if (e.key !== 'Escape') return;
+      const opener = showCollab ? collabButtonEl : shareButtonEl;
+      showShare = false;
+      showCollab = false;
+      opener?.focus();
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
   });
   let showShare = $state(false);
+  let collabButtonEl = $state<HTMLButtonElement | null>(null);
+  let shareButtonEl = $state<HTMLButtonElement | null>(null);
   let showCollab = $state(false);
   let warnBack = $state(false);
   let copiedEmbed = $state<'uri' | 'iframe' | 'aturi' | null>(null);
@@ -622,12 +634,15 @@
       -->
       {#if collabEnabled}
       <button class="button button-complement btn-collab"
+        bind:this={collabButtonEl}
         onclick={() => { showPreview = false; showShare = false; showCollab = !showCollab; }}
         aria-pressed={showCollab}>
         Collaborate<span class="btn-share__arrow" aria-hidden="true"> ▾</span>
       </button>
       {/if}
-      <button class="button button-complement btn-share" onclick={() => { showPreview = false; showCollab = false; showShare = !showShare; }}
+      <button class="button button-complement btn-share"
+        bind:this={shareButtonEl}
+        onclick={() => { showPreview = false; showCollab = false; showShare = !showShare; }}
         aria-pressed={showShare}
         disabled={entries.length === 0 && !titleEvent}>
         Share<span class="btn-share__arrow" aria-hidden="true"> ▾</span>

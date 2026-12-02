@@ -575,7 +575,12 @@ rejoin. What is still true, and is the point of the fix: the editor you are
 left holding is yours, and it is no longer anybody else's.
 
 **`Esc` should close the Collaborate sheet, and the other overlays with it.**
-Found 2026-12-02. They close by clicking their own control or outside them,
-which is what a mouse does; `Esc` is what the keyboard does, and its absence
-is a small accessibility gap rather than a preference. Worth doing once for
-all of them rather than per sheet.
+Found 2026-12-02, fixed the same day, and smaller than it looked. The real
+dialogs — the conflict choice, the fork pull-list, the media editor, the
+preview — take focus and already route `Esc` through `lib/modalDialog.ts`.
+The two drawers under the subnav are not dialogs: they never take focus, so
+only a window listener can hear the key, and Share had one while Collaborate
+had been added without one. Both now share it, and both return focus to the
+button that opened them. Worth remembering that the split is focus, not
+appearance: anything added here that takes focus belongs on `modalDialog`,
+and anything that does not belongs on the drawers' listener.
