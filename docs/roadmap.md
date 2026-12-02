@@ -574,6 +574,39 @@ rather than left reconnecting, and the room is forgotten so a reload does not
 rejoin. What is still true, and is the point of the fix: the editor you are
 left holding is yours, and it is no longer anybody else's.
 
+**Read-only is enforced and never shown.** Found 2026-12-02. A read-only
+collaborator gets an editor that works: they type, the document changes in
+front of them, and the room drops every update on the floor — `room.ts` line
+260 returns without a reply for anything but the initial sync. Nothing on
+screen says so. The Collaborate sheet is the only place the role appears, and
+it does not update live, so even opening it can be wrong. Promote them to
+write and everything they typed meanwhile syncs across at once, which is
+arguably correct — Yjs has held it all along — but nobody chose it.
+
+Silent refusal is the worst of the three options, and this one is not a bug to
+patch in the client: it is a question about what read-only is for. Two
+candidates, from Joe's testing. **Disable the editing controls**, which is
+honest and makes the role legible, but leaves a reader in a chrome built
+entirely for writing. **Allow only the preview**, which is closer to what a
+reader actually wants, and implies read-only is a viewing mode rather than a
+crippled editor — settings, media and the event list would all go with it.
+Either way the role has to reach the editor, which it currently does not:
+`loadMembership` keeps `can.publish` and discards `can.write`. The sheet not
+updating live is a smaller, separate defect and should be fixed whichever way
+this lands.
+
+The home list is part of the same gap, raised 2026-12-02. A row already says
+whose timeline it is, because `ownerDid`/`ownerHandle` are stamped on the
+draft entry when membership answers; a role could be stamped the same way and
+shown beside it. Being *removed* is the case that earns it most — the list is
+where the choice to open something is made, and a row that still reads
+"alice.devnet.test" sends someone into an editor to find out they are out.
+That one is also cheap and unambiguous, because a refusal is a fact that does
+not go stale on its own. A cached "read-only" is weaker: it is only the role
+as of the last time the room was asked, and the owner can change it without
+anyone opening the draft. Worth stamping the refusal now and treating the
+role as part of whichever answer the question above gets.
+
 **`Esc` should close the Collaborate sheet, and the other overlays with it.**
 Found 2026-12-02, fixed the same day, and smaller than it looked. The real
 dialogs — the conflict choice, the fork pull-list, the media editor, the

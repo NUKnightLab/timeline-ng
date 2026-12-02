@@ -670,7 +670,8 @@
         You have been removed from this timeline. The copy on screen is yours,
         but it reaches nobody else now and only its owner can publish it. To
         keep this version, download it from Share. If the removal was not
-        meant, ask for the invitation link again.
+        meant, ask them to add you back: this stays in your list, and opening
+        it again from there reconnects it.
       </span>
     </div>
   {:else if collabError}
