@@ -656,11 +656,15 @@
               means for anyone else.
             </span>
           {:else if deletedDraftShared?.kind === 'guest'}
+            <!--
+              Whose it is, and that it survives this, are the line above's job
+              already. All that is left is the part a reader cannot work out:
+              the edits are in the room rather than in the copy being deleted,
+              so going back gets them back.
+            -->
             <span class="draft-undo__meta draft-undo__shared">
-              This was your copy of a timeline
-              {#if deletedDraftShared.owner}“{deletedDraftShared.owner}”{:else}someone else{/if}
-              owns. Their timeline is untouched and your edits stay in it — you can
-              rejoin from the same invitation link.
+              Your edits stay in it, and you can rejoin from the same
+              invitation link.
             </span>
           {:else if deletedDraftShared?.kind === 'host' && deletedDraftShared.others > 0}
             <span class="draft-undo__meta draft-undo__shared">

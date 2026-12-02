@@ -668,10 +668,10 @@
     <div class="collab-note collab-note--refused" role="alert">
       <span>
         You have been removed from this timeline. The copy on screen is yours,
-        but it reaches nobody else now and only its owner can publish it. To
-        keep this version, download it from Share. If the removal was not
-        meant, ask them to add you back: this timeline stays in your list, and
-        opening it again once you are re-added reconnects it.
+        but it reaches nobody else now and only its owner can publish it. If
+        the removal was not meant, ask them to add you back: this timeline
+        stays in your list, and opening it again once you are re-added
+        reconnects it.
       </span>
     </div>
   {:else if collabError}
