@@ -211,6 +211,25 @@
   const readerMode = $derived(!!collabId && collabCanWrite === false);
 
   /**
+   * In a room, before the room has said what this account may do ([P44]).
+   *
+   * Guessing either way shows somebody a screen that is about to be replaced.
+   * Guessing writer — what this did until now — is the worse of the two: a
+   * reader opening a draft got the full editor for a frame, offering to
+   * publish and invite, and then watched it be taken away. So neither is
+   * guessed. The stage stays empty and the subnav keeps only what both roles
+   * have, which means the answer, when it lands, only ever *adds* controls.
+   * Nothing appears and then vanishes.
+   *
+   * This can only ever be brief: every path out of `loadMembership` settles
+   * `collabCanWrite`, including the failures.
+   */
+  const roleUnknown = $derived(!!collabId && collabCanWrite === null);
+
+  /** Whether to withhold the writer's chrome — reading, or not yet knowing. */
+  const chromeHeld = $derived(readerMode || roleUnknown);
+
+  /**
    * The owner's handle for the reader's line, since `collabOwner` is a DID.
    *
    * Resolved here rather than taken from the draft entry: a reader who joined
@@ -610,7 +629,7 @@
   <nav class="subnav" aria-label="Editor actions">
     <button class="btn-back" onclick={handleBack}>← Back</button>
     <span class="subnav-divider" aria-hidden="true">|</span>
-    {#if readerMode}
+    {#if chromeHeld}
       <span class="subnav-title-btn subnav-title-btn--static">
         <span class="title-text">{timelineTitle || 'Untitled timeline'}</span>
       </span>
@@ -638,7 +657,9 @@
       </span>
     {/if}
     <div class="subnav-actions">
-      {#if readerMode}
+      {#if roleUnknown}
+        <!-- Nothing yet. See `roleUnknown`: the answer only adds controls. -->
+      {:else if readerMode}
         <!--
           What is left when nothing can be written: who else is here, and the
           download, which is the one thing a reader can take away. Publishing,
@@ -692,7 +713,7 @@
         This one is about who may edit the draft — different audience, different
         lifetime, and conflating them is how "share" comes to mean two things.
       -->
-      {#if collabEnabled && !collabRefused && !readerMode}
+      {#if collabEnabled && !collabRefused && !chromeHeld}
       <button class="button button-complement btn-collab"
         bind:this={collabButtonEl}
         onclick={() => { showPreview = false; showShare = false; showCollab = !showCollab; }}
@@ -700,7 +721,7 @@
         Collaborate<span class="btn-share__arrow" aria-hidden="true"> ▾</span>
       </button>
       {/if}
-      {#if !readerMode}
+      {#if !chromeHeld}
       <button class="button button-complement btn-share"
         bind:this={shareButtonEl}
         onclick={() => { showPreview = false; showCollab = false; showShare = !showShare; }}
@@ -1011,7 +1032,14 @@
 
   <!-- ── Main ──────────────────────────────────────────────────────────────── -->
   <main class="app-main" class:app-main--reader={readerMode}>
-    {#if readerMode}
+    {#if roleUnknown}
+      <!--
+        Deliberately empty. The alternative is a spinner or an "opening…"
+        line, which is itself a thing that appears and then goes — for a wait
+        that is normally one request on the same machine. An empty stage under
+        a subnav that is already drawn reads as the page still arriving.
+      -->
+    {:else if readerMode}
       <!--
         [P40]. Not the preview modal and not the editor with its controls
         turned off: the timeline, rendered, with nothing around it that writes.

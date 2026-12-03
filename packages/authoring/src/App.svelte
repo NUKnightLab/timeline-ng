@@ -278,6 +278,14 @@
       // until we have been told we may.
       if (gen !== collabGeneration) return;
       collabIsOwner = false;
+      // Settled, even though nothing was learned. `collabCanWrite === null`
+      // has to mean "no answer yet" and nothing else, because the editor
+      // holds its chrome back while it is null ([P44]) — and a question that
+      // is never answered would hold it back for good. Writing is the safe
+      // guess: the room enforces the role on the connection ([P42]), so a
+      // reader who gets the writer's chrome here is exactly where everybody
+      // was before [P40], not somewhere new.
+      collabCanWrite = true;
       // A 403 is the room's answer, not a failure to get one. Every other
       // failure stays quiet and keeps retrying, which is right for a dropped
       // connection and wrong for this.

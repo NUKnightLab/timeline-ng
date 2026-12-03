@@ -743,6 +743,44 @@ update, a peer receiving a remote edit broadcasts nothing back, the snapshot
 carries the new prose synchronously, and the mirror lands at the publish
 boundary.
 
+### Stage 10 — not knowing is its own state
+
+**[P44] Before the room answers, the editor shows neither role.** `[P40]` gave
+a reader the preview instead of a disabled editor, and `[P41]` made a role
+change arrive live. What neither covered is the moment before the first answer:
+`collabCanWrite` is null from the time a shared draft opens until the
+membership reply lands, and the editor read that as "writer". So a reader
+opening a draft got the full editor for a frame — Publish, Collaborate, the
+event list — and then watched it be taken away.
+
+Guessing the other way is no better; it flashes the reader's view at every
+writer instead. So neither is guessed. While the role is unknown the stage is
+empty and the subnav carries only what both roles have, which gives the
+property worth keeping: **the answer, when it lands, only ever adds controls.**
+Nothing appears and then vanishes, in either direction.
+
+The stage is deliberately blank rather than a spinner. The wait is one request,
+and a loading line is itself a thing that appears and then goes.
+
+This puts weight on `collabCanWrite === null` meaning "no answer yet" and
+nothing else, so every path out of `loadMembership` now settles it — the
+failures included, where it settles on `write`. That is not generosity: the
+room enforces the role on the connection ([P42]), so a reader who gets the
+writer's chrome because membership could not be reached is exactly where
+everybody stood before [P40], not somewhere new. A question that is never
+answered would otherwise hold the chrome back for good.
+
+**Built 2026-12-03.** Not covered by tests: this is markup gating in
+`EditorView.svelte`, and the authoring app has no component rendering harness
+yet (`docs/roadmap.md`, "Component testing"). Checked in the browser instead.
+
+**Not done, and worth knowing about:** the owner waits for the same request,
+although ownership cannot change ([P35a]) and a draft with no `ownerDid` on
+its home row is therefore known to be theirs. Seeding `collabCanWrite` from
+that would remove the hold for the most common case. On a local devnet the
+wait is a few milliseconds and the extra path was not worth it; against a
+deployed room it will be.
+
 ## Risks
 
 - **[R1] — retired. Answered by taking the stated fallback.** The bespoke provider was the cheaper
@@ -834,6 +872,7 @@ boundary.
 - [P41] A role change travels in the room's document, stamped with the room, as a departure does.
 - [P42] The connection enforces a role; the document only tells the editor what to offer.
 - [P43] The HTML mirror is written at publish time, not after every edit; prose is read from the fragment.
+- [P44] Until the room answers, the editor shows neither role: the answer only adds controls.
 - [P22] The owner is not a collaborator.
 - [P23] Connections are authorized by capability, not by identity — what keeps [A3] cheap.
 - [P24] Phase 2 retention: promoted drafts live, abandoned ones warn at 12 months, purge at 18.
