@@ -617,3 +617,42 @@ had been added without one. Both now share it, and both return focus to the
 button that opened them. Worth remembering that the split is focus, not
 appearance: anything added here that takes focus belongs on `modalDialog`,
 and anything that does not belongs on the drawers' listener.
+
+**The reader stage flashes as a collaborator's edits arrive.** Found
+2026-12-02, still open. A read-only collaborator sees the player, and
+`EditorView`'s preview effect reposts the whole timeline to the iframe on
+every change, so the player is rebuilt from scratch rather than updated. An
+editor never noticed because the preview sits behind a modal there; for a
+reader it is the entire screen. [P43] reduced how often this fires — one
+update per keystroke instead of one per collaborator — but the cause is
+untouched: the fix is for the player not to rebuild when the slide it is
+showing has not changed.
+
+**A reader sees the editor for a frame on a cold start.** Found 2026-12-02,
+still open. `readerMode` is `!!collabId && collabCanWrite === false`, and
+`collabCanWrite` is `null` until the membership reply lands — so "we do not
+know yet" currently renders as the full editor. It needs to render neither
+until the room has answered. Only on a fresh load; a role change while the
+editor is open switches cleanly.
+
+**Deleting a slide reaches collaborators before the undo window closes.**
+Raised 2026-12-02, not a defect so much as an unanswered question. The delete
+is committed to the document at the click and the undo card is a local
+affordance over it, so a collaborator sees the slide go and then come back if
+undo is pressed. Holding the write until the window closes would make every
+delete lag by five seconds for everyone else, and would break the undo-stack
+mechanism the card depends on — the card restores through `Y.UndoManager`
+when the deletion is still the next thing undo would do. Worth deciding
+deliberately: the alternative worth considering is not delaying the write but
+making the collaborator's view of a just-deleted slide say that it may come
+back.
+
+**Renaming a timeline does not reach collaborators until the field loses
+focus.** Found 2026-12-03, behaving as built. The subnav title input commits
+on `blur` and Enter, with no `oninput` — unlike the title slide's headline,
+which is a merged fragment and travels per keystroke. Making it live is not
+just a matter of adding `oninput`: typing in that field sets `titleSetByUser`,
+which permanently severs the title from the title slide's headline, so the
+first keystroke would cut the link. Separating "the title changed" from "the
+author has taken the title over" is the real work, and it is only worth doing
+if a title that jumps at blur actually reads as broken to a collaborator.
