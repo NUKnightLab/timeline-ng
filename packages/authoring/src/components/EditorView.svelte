@@ -1076,7 +1076,12 @@
         />
       </div>
     {/if}
-    {#if !readerMode}
+    <!--
+      `chromeHeld`, not `!readerMode`: while the role is unknown this block is
+      the editor, and rendering it early is how a reader got a slide list and
+      an empty-timeline prompt for a frame. See `roleUnknown`.
+    -->
+    {#if !chromeHeld}
     <aside class="app-sidebar">
       <EventList
         {titleEvent}

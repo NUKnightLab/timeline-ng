@@ -48,7 +48,19 @@
 
   // ── View ─────────────────────────────────────────────────────────────────────
 
-  let view = $state<'home' | 'editor' | 'collab-invite'>(_startInEditor ? 'editor' : 'home');
+  /**
+   * `opening` is the same idea as `roleUnknown` in EditorView ([P44]): a URL
+   * carrying a room is going to the editor or to the invitation, and which one
+   * is not known until auth answers. Starting on `home` meant painting the
+   * home screen — "Make a timeline" and all — in front of somebody who had
+   * followed an invitation. Nothing is drawn until the answer arrives.
+   *
+   * `collabRoom()` reads the URL and sessionStorage synchronously; the startup
+   * effect below asks the same function, so the two cannot disagree.
+   */
+  let view = $state<'home' | 'editor' | 'collab-invite' | 'opening'>(
+    _startInEditor ? 'editor' : collabRoom() ? 'opening' : 'home',
+  );
 
   // ── Editor state ─────────────────────────────────────────────────────────────
 
@@ -1367,7 +1379,15 @@
       // has a hard dependency on identity.
       const room = collabRoom();
       if (room) {
-        await initAuth();
+        // Caught, because `view` is `opening` until this resolves and a
+        // rejection here would leave a blank page with nothing to click.
+        // Whatever went wrong, the state below is read as signed-out and the
+        // invitation screen is what a signed-out visitor should see anyway.
+        try {
+          await initAuth();
+        } catch {
+          /* fall through to the signed-in check */
+        }
         // Somebody following an invitation without a session gets told what
         // this is, not an editor. A collaboration session keeps nothing
         // locally and cannot reach the server without an identity, so an
@@ -1946,7 +1966,9 @@
   }
 </script>
 
-{#if view === 'collab-invite'}
+{#if view === 'opening'}
+  <!-- Deliberately empty. See `view`. -->
+{:else if view === 'collab-invite'}
   <CollabInviteView />
 {:else if view === 'home'}
   <HomeView
