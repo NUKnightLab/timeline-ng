@@ -648,11 +648,14 @@ making the collaborator's view of a just-deleted slide say that it may come
 back.
 
 **Renaming a timeline does not reach collaborators until the field loses
-focus.** Found 2026-12-03, behaving as built. The subnav title input commits
-on `blur` and Enter, with no `oninput` — unlike the title slide's headline,
-which is a merged fragment and travels per keystroke. Making it live is not
-just a matter of adding `oninput`: typing in that field sets `titleSetByUser`,
-which permanently severs the title from the title slide's headline, so the
-first keystroke would cut the link. Separating "the title changed" from "the
-author has taken the title over" is the real work, and it is only worth doing
-if a title that jumps at blur actually reads as broken to a collaborator.
+focus.** Found 2026-12-03, behaving as built — **and settled the same day:
+it stays on blur.** The subnav title input commits on `blur` and Enter, with
+no `oninput`, unlike the title slide's headline, which is a merged fragment
+and travels per keystroke. Making it live would not be a matter of adding
+`oninput`: typing in that field sets `titleSetByUser`, which permanently
+severs the title from the title slide's headline, so the first keystroke would
+cut the link. That would mean separating "the title changed" from "the author
+has taken the title over" — real work, to buy a smoother rendering of
+something two people rarely do at once. Renaming is a deliberate, occasional
+act, not continuous typing, so blur is the right granularity for it. Revisit
+only if someone reports the jump as confusing.
