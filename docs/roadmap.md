@@ -838,3 +838,39 @@ it alone. The one-way door holds in the app, not only in the tests.
 added today cover the document layer thoroughly and found four defects there.
 Two people at two keyboards for half an hour found three more, in the layer the
 suites cannot reach. Neither substitutes for the other.
+
+### Hibernation, half-verified (2026-12-04)
+
+`[P2]` built the room against the hibernation API on the reasoning that an
+evicted object runs its constructor again with every field reset, and that an
+editor is idle far more often than it types. That reasoning had never been
+exercised: `wrangler dev` cannot force an eviction. With the Durable Object
+harness in place, most of it now is — `workers/collab/src/hibernation.test.ts`.
+
+**Verified.** An edit is in storage before its message is acknowledged, with
+no alarm run — the regression test for the version that deferred the write
+behind a timer and lost it. After the instance is torn down: the document is
+still there, the membership still is, a read-only collaborator is still
+refused on a fresh socket, and the compaction alarm is still scheduled,
+because an alarm is the platform's and a timer was the instance's.
+
+The one that matters most: edit, tear down, reconnect, edit again, **then
+compact**. Compaction is where losing the in-memory document bites, because
+it replaces the pending rows with one value serialized from what the room
+currently believes — so a room that woke empty writes out only what it has
+seen since and deletes the rows holding the rest. Worth recording that the
+first version of this test passed against a deliberately broken room: it read
+storage directly, where both edits survive regardless. It only became a test
+of anything once it ran the compaction.
+
+**Not verified, and still worth doing.** That a socket *outlives the object
+holding it* and goes on working — the actual promise of the hibernation API.
+These tests use `abortAllDurableObjects()`, which resets in-memory state but
+closes sockets with it. The helper that hibernates sockets instead,
+`evictDurableObject()`, hangs in this version of `@cloudflare/vitest-plugin`
+— on a bare idle room with no sockets at all, under both `webSockets`
+settings, so it is not something about this worker. Retry it when the plugin
+updates. Nothing here has run on Cloudflare's own infrastructure either,
+where eviction is their decision and the pauses are real ones; that still
+waits on there being an environment to deploy to, which is the same thing
+blocking `pnpm --filter @timeline-ng/collab deploy`.
