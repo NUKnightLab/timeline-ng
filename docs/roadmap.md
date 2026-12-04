@@ -659,3 +659,18 @@ has taken the title over" — real work, to buy a smoother rendering of
 something two people rarely do at once. Renaming is a deliberate, occasional
 act, not continuous typing, so blur is the right granularity for it. Revisit
 only if someone reports the jump as confusing.
+
+**Two writers typing at the same instant has never been tested.** Noted
+2026-12-04. Every collaborative test so far has been one person moving between
+browsers, which exercises merging but never contention — the edits arrive in
+sequence no matter how fast the tester switches windows. The mirror change of
+2026-12-03 (`[P43]`) was aimed squarely at concurrent typing in one field, and
+that is the one thing its testing could not cover. It is not a defect; it is a
+gap in what we can say.
+
+Two ways to close it, neither done: drive one editor programmatically against
+the devnet while a person types in the other, or a headless test that attaches
+two Yjs documents to one room and interleaves edits on a timer. The second is
+cheaper and repeatable, and the authoring package has no harness for a browser
+but does not need one for this — the doc layer and the provider are both
+reachable from Node.
