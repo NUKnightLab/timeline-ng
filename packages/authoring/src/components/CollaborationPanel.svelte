@@ -133,6 +133,11 @@
 
   const invite = () =>
     run(async () => {
+      // Inviting one person is usually inviting two. Re-arming the effect
+      // above puts the caret back in the field once the request lets go of
+      // it — on the way out as much as on the way in, since a handle that
+      // did not resolve is a typo somebody wants to fix where they typed it.
+      handleFocused = false;
       const typed = handle.trim();
       const did = await resolveHandle(typed);
       if (!did) {
