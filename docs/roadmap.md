@@ -668,9 +668,52 @@ sequence no matter how fast the tester switches windows. The mirror change of
 that is the one thing its testing could not cover. It is not a defect; it is a
 gap in what we can say.
 
-Two ways to close it, neither done: drive one editor programmatically against
-the devnet while a person types in the other, or a headless test that attaches
-two Yjs documents to one room and interleaves edits on a timer. The second is
-cheaper and repeatable, and the authoring package has no harness for a browser
-but does not need one for this — the doc layer and the provider are both
-reachable from Node.
+**Closed 2026-12-04** by `packages/authoring/src/lib/concurrency.test.ts`.
+No server and no socket: the room relays updates and adds nothing to the
+document, so peers wired together in a test are the same document layer under
+the same traffic — and unlike a socket, a relay can hold a peer's updates
+back, which is how contention gets produced on purpose instead of hoped for.
+Seven tests: both contributions survive, the room converges whichever order
+the updates land in, a reader's snapshot never goes empty mid-exchange, a
+reader sees live prose with nobody publishing, traffic stays at one update per
+keystroke regardless of how many are watching, and publishing mid-typing
+carries the other writer's work without landing on top of it.
+
+Checked against the bug rather than assumed: with the live-prose read backed
+out of `doc.svelte.ts`, four of the seven fail. Two things turned up in the
+writing that are worth keeping:
+
+- **A joining peer must sync both ways.** Opening a document writes structs of
+  the peer's own, seeding fragments from the mirror it arrived with. Until
+  those reach the room, that peer's later edits depend on items nobody has, so
+  they arrive and sit unapplied as pending — silently. The provider does sync
+  both ways, so this is not a live defect, but a harness that pushed state
+  only downward tested a peer whose typing never landed and still went green.
+- **Client ids had to be pinned.** Two people inserting at the same spot is a
+  tie, and Yjs breaks ties by client id, so with random ids the resulting text
+  changes from run to run. One assertion passed on the dice before the ids
+  were fixed.
+
+### Collaborative behaviour still untested, now that there is a way (2026-12-04)
+
+The relay harness above makes all of these reachable without a browser or a
+second person. None is known to be broken; they are simply claims nobody has
+checked. Roughly in order of how much a defect would cost:
+
+- **Undo under contention.** Does one person's undo reach back through
+  somebody else's work? `Y.UndoManager` is supposed to be scoped to its own
+  origin, and nothing has confirmed it is.
+- **Deleting a slide somebody else is typing in.** The open question about
+  the undo window is partly this, and the answer is cheaper to find here than
+  by arranging two people.
+- **Joining mid-edit.** A peer arriving while two others are typing should
+  converge on what they have, not on a document that was already stale when it
+  was handed over.
+- **A long disconnection.** `hold` already buffers; holding one peer through a
+  hundred edits and then delivering is the reconnect case.
+- **Publish and rebase while somebody types.** Partly covered — the mirror
+  write is checked — but a rebase under live edits is not.
+- **Removal mid-edit.** A writer demoted or removed (4403) while typing: what
+  the room does with the keystrokes already in flight.
+- **The title and the title slide's headline.** `titleSetByUser` severs the
+  link permanently, and two peers racing on that is a one-way door.
