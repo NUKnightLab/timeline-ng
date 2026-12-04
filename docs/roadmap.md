@@ -709,17 +709,58 @@ checked. Roughly in order of how much a defect would cost:
 - **Deleting a slide somebody else is typing in.** Partly answered while
   testing undo, and still open as a design question — see the defect below and
   the undo-window entry above.
-- **Joining mid-edit.** A peer arriving while two others are typing should
-  converge on what they have, not on a document that was already stale when it
-  was handed over.
-- **A long disconnection.** `hold` already buffers; holding one peer through a
-  hundred edits and then delivering is the reconnect case.
-- **Publish and rebase while somebody types.** Partly covered — the mirror
-  write is checked — but a rebase under live edits is not.
-- **Removal mid-edit.** A writer demoted or removed (4403) while typing: what
-  the room does with the keystrokes already in flight.
-- **The title and the title slide's headline.** `titleSetByUser` severs the
-  link permanently, and two peers racing on that is a one-way door.
+- ~~**Joining mid-edit.**~~ Done 2026-12-04, `collabEdges.test.ts` — and it
+  was broken. See below.
+- ~~**A long disconnection.**~~ Done. Forty edits each side of a dropped
+  socket merge on reconnect, a slide added while away is not stranded, and
+  undo still works on what was typed offline.
+- ~~**Publish and rebase while somebody types.**~~ Done. A publish records
+  what it published and the document stays dirty when a collaborator's
+  sentence lands after it — the alternative being the app believing that
+  sentence had been published. A collaborator sees the same published state,
+  since the snapshot is in the shared document.
+- **Removal mid-edit.** Still open, and it needs infrastructure rather than a
+  test: the enforcement is a capability check inside the room's message
+  handler (`room.ts`, where a peer without write may send `SYNC_STEP1` and
+  nothing else), and `workers/collab` runs plain vitest with no Durable Object
+  harness. Reaching it means `@cloudflare/vitest-pool-workers`, which is worth
+  doing on its own and would also cover hibernation.
+- ~~**The title and the title slide's headline.**~~ Done, and it was broken.
+  See below.
+
+### Three more defects, found by writing those tests (2026-12-04)
+
+All three fixed the same day, and all three with the same shape: *a path that
+read the HTML mirror as though it were current.* `[P43]` made the mirror
+publish-boundary state, and every reader of it inherited a staleness that had
+not existed before. The undo defect above was the first of four.
+
+**A collaborator joining mid-session saw prose from the last publish.** The
+fragment arrives correct; the mirror arrives stale; nothing marked it, because
+invalidation only knew about edits this document had watched happen — and on
+an initial sync the fragments are new rather than modified. So somebody
+opening an invitation into an hour-old editing session read an hour-old
+paragraph, with no sign that it was old. Now the mirror is checked against the
+fragment once per field, through the same serializer on both sides so that
+prose nobody edited is not mistaken for prose that changed.
+
+**Undo of a slide deletion restored the mirror but not the fragment.** Fixing
+the mirror at the delete boundary (above) made the snapshot right while
+leaving the fragment holding the pre-typing paragraph — so the text looked
+restored and the next keystroke went into the old one. A restored slide now
+has its fragments rebuilt from the mirror, which is the one moment the mirror
+is the newer of the two, because deleting writes it down on purpose.
+
+**A derived title could reopen the one-way door.** `writeMeta` takes a whole
+`DocMeta` and writes all six keys from this peer's view of them, so a title
+derived from the headline also asserted `titleSetByUser: false`. A peer that
+had not yet heard the author turn that flag on turned it back off, and every
+later headline edit would have overwritten the title they typed — permanently,
+since the flag is what stops that. Derived titles now write the title alone.
+
+What is left, and asserted so it stays known: which of two simultaneous titles
+wins is last-writer-wins, as it is for any rename. It is recoverable — the
+flag survives, so retyping the title once settles it for good.
 
 ### Undo of a slide deletion rolled prose back to the last publish (2026-12-04)
 

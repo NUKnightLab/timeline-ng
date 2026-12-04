@@ -440,6 +440,23 @@ export function writeMeta(doc: Y.Doc, meta: DocMeta): void {
 }
 
 /**
+ * Write the title alone, leaving every other meta field as it is.
+ *
+ * `writeMeta` takes a whole `DocMeta` and writes all six keys from it, which
+ * in a shared document means writing them from *this* peer's view of them. A
+ * title derived from the headline would therefore also assert
+ * `titleSetByUser: false`, and a peer that had not yet heard the author turn
+ * that flag on would turn it back off — reopening a door the author closed,
+ * after which the next headline edit overwrites the title they typed.
+ *
+ * There is no way to say "leave this key alone" in a whole-object write, so
+ * this is the narrow one.
+ */
+export function writeDerivedTitle(doc: Y.Doc, title: string | undefined): void {
+  put(metaMap(doc), 'title', title);
+}
+
+/**
  * Replace the whole document from a timeline. One transaction, so observers see
  * a single change rather than a storm of them.
  */

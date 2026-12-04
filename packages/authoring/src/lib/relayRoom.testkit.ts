@@ -85,20 +85,38 @@ export function room(count: number, body: string) {
   let holding = false;
   const queue: { from: number; update: Uint8Array }[] = [];
   let traffic = 0;
+  /** Peers whose socket is down: they neither send nor hear until they are back. */
+  const offline = new Set<number>();
 
-  peers.forEach((peer, from) => {
+  function listen(peer: TimelineDoc, from: number) {
     peer.doc.on('update', (update: Uint8Array, origin: unknown) => {
       if (origin === REMOTE) return; // relaying a relay is how echo storms start
       traffic += 1;
+      // An offline peer's keystrokes are not buffered by the room: they are
+      // in that browser and nowhere else until it reconnects and syncs.
+      if (offline.has(from)) return;
       if (holding) queue.push({ from, update });
       else fanOut(from, update);
     });
-  });
+  }
+
+  peers.forEach(listen);
 
   function fanOut(from: number, update: Uint8Array) {
     peers.forEach((peer, to) => {
-      if (to !== from) Y.applyUpdate(peer.doc, update, REMOTE);
+      if (to === from || offline.has(to)) return;
+      Y.applyUpdate(peer.doc, update, REMOTE);
     });
+  }
+
+  /** What the provider does on connect: state in both directions, then live. */
+  function sync(index: number) {
+    const peer = peers[index];
+    for (const other of peers) {
+      if (other === peer) continue;
+      Y.applyUpdate(peer.doc, Y.encodeStateAsUpdate(other.doc), REMOTE);
+      Y.applyUpdate(other.doc, Y.encodeStateAsUpdate(peer.doc), REMOTE);
+    }
   }
 
   return {
@@ -111,6 +129,26 @@ export function room(count: number, body: string) {
       for (const { from, update } of pending) fanOut(from, update);
     },
     get traffic() { return traffic; },
+
+    /** Somebody opens the link while the room is already in use. */
+    join(): TimelineDoc {
+      const peer = new TimelineDoc();
+      peer.doc.clientID = 1001 + peers.length;
+      const index = peers.length;
+      peers.push(peer);
+      sync(index);
+      listen(peer, index);
+      return peer;
+    },
+
+    /** Their socket drops. They keep typing; nobody hears it, and they hear nothing. */
+    disconnect(index: number) { offline.add(index); },
+
+    /** Back, with the two-way handshake a reconnecting provider performs. */
+    reconnect(index: number) {
+      offline.delete(index);
+      sync(index);
+    },
   };
 }
 
