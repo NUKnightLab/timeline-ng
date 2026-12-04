@@ -18,15 +18,45 @@ the media section below; the scripts are gone.
 
 ## Pick up here
 
-Nothing is built. The first thing to cut is Stage 0, which is a throwaway: a Worker and a Durable
-Object that a browser can connect a Yjs provider to, no auth, no persistence. Its only job is to
-prove the central bet — that this is a **provider swap, not an editor rewrite**
-([phase1-plan.md](phase1-plan.md)). If Stage 0 takes more than a day or starts reaching into the
-editor, stop: the document model drifted and that is the thing to go fix first.
+*Rewritten 2026-12-04. This section used to open "Nothing is built", which was true when the plan
+was written and has been wrong for weeks. The stages below carry the reasoning; this is the short
+answer to "what is left before anyone else can use this".*
 
-Before writing any of it, re-read [coauthoring.md](coauthoring.md) §4 (the publishing negotiation)
-and §5 (consent and accountability). They shape the server's API even though most of what they
-describe does not ship until Phase 3.
+**Built and used against the devnet, by two people at once:** Stages 0, 1, 2, 3, 4, 7, 8, 9, 10.
+Promotion, invites, access control, durable storage, media in R2, the owner leaving, read-only
+collaborators, and the mirror and role work that came out of testing. The access control and the
+hibernation behaviour have tests that run in workerd against a real Durable Object.
+
+### The four things between here and a pilot
+
+1. **Stage 5 is half done.** Owner-only publishing works and the owner sees the three states. A
+   collaborator does not: they see "Published ✓" when the document is clean and *nothing at all*
+   when it is not, so there is no way for them to tell whether their work is waiting to be
+   published. [P16] says state rather than a count; the state is the part still missing.
+
+2. **There is nowhere to deploy to.** No `env` block, no `drafts.knightlab.com` DNS record, no R2
+   bucket outside this machine — see the comments in `workers/collab/wrangler.jsonc` and the
+   disabled `deploy` script. This is operational rather than a decision ([A1]), and nothing else on
+   this list can be finished without it.
+
+3. **Hibernation has only been half verified**, and the rest needs (2). The state-reset hazard is
+   tested; that a socket outlives the object holding it is not, because the test helper for it
+   hangs and because nothing has run where eviction is Cloudflare's decision rather than ours. See
+   docs/roadmap.md.
+
+4. **The retention policy may need to go past Northwestern before anyone outside sees this** —
+   [A4]. Not a blocker for code, and the longest lead time on the list, so it is the one to start
+   early rather than last.
+
+**Cuttable:** Stage 6, live cursors. Purely additive, and the plan always said it goes first if
+anything runs long.
+
+**Known defects and open questions** live in docs/roadmap.md under the collaboration headings.
+None of them blocks a pilot on their own; the one most likely to be noticed is a read-only
+collaborator's view flashing as edits arrive, which is a player fix rather than a server one.
+
+Before changing the publishing negotiation, re-read [coauthoring.md](coauthoring.md) §4 and §5.
+They shape the server's API even though most of what they describe does not ship until Phase 3.
 
 ### What has to be settled first, and what does not
 
