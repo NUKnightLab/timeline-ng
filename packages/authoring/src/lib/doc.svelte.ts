@@ -567,7 +567,9 @@ export class TimelineDoc {
     this.#user(() => writeSlide(titleMap(this.doc), event));
   }
 
+  /** A mirror boundary for the same reason as `removeEvent`. */
   removeTitleSlide(): void {
+    this.flushMirrors();
     this.doc.transact(() => titleMap(this.doc).clear(), USER_ORIGIN);
   }
 
@@ -599,7 +601,24 @@ export class TimelineDoc {
     this.#user(() => overwriteSlide(slide, event));
   }
 
+  /**
+   * Delete a slide, after writing down what its prose currently says.
+   *
+   * Undo restores a deleted slide from its HTML mirror, not from the fragment
+   * — the fragment's own items do not come back. So a stale mirror is a slide
+   * that returns with its prose rolled back to whenever the mirror was last
+   * written, which since [P43] is the last publish rather than the last
+   * keystroke. Everything typed since would be quietly dropped by an undo
+   * whose entire purpose is to put things back.
+   *
+   * Deleting is therefore a mirror boundary like publishing is. It costs one
+   * serialization of the fragments actually edited, at a moment that is
+   * already a write, and only for prose this document has seen: text a
+   * collaborator is typing at this instant has not arrived yet and cannot be
+   * written down. See docs/roadmap.md.
+   */
   removeEvent(key: string): void {
+    this.flushMirrors();
     this.doc.transact(() => removeSlide(this.doc, key), USER_ORIGIN);
   }
 

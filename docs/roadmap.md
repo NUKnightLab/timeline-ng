@@ -700,12 +700,15 @@ The relay harness above makes all of these reachable without a browser or a
 second person. None is known to be broken; they are simply claims nobody has
 checked. Roughly in order of how much a defect would cost:
 
-- **Undo under contention.** Does one person's undo reach back through
-  somebody else's work? `Y.UndoManager` is supposed to be scoped to its own
-  origin, and nothing has confirmed it is.
-- **Deleting a slide somebody else is typing in.** The open question about
-  the undo window is partly this, and the answer is cheaper to find here than
-  by arranging two people.
+- ~~**Undo under contention.**~~ Done 2026-12-04, `undo.test.ts`. The
+  scoping holds: a collaborator's typing never lands on my stack, my undo
+  takes back my words and leaves theirs — including words they typed into the
+  middle of mine — my undo does not resurrect what they deleted, a remote edit
+  does not cost me my redo, and two people undoing at once converge. **But
+  looking for that turned up a defect of mine**, below.
+- **Deleting a slide somebody else is typing in.** Partly answered while
+  testing undo, and still open as a design question — see the defect below and
+  the undo-window entry above.
 - **Joining mid-edit.** A peer arriving while two others are typing should
   converge on what they have, not on a document that was already stale when it
   was handed over.
@@ -717,3 +720,30 @@ checked. Roughly in order of how much a defect would cost:
   the room does with the keystrokes already in flight.
 - **The title and the title slide's headline.** `titleSetByUser` severs the
   link permanently, and two peers racing on that is a one-way door.
+
+### Undo of a slide deletion rolled prose back to the last publish (2026-12-04)
+
+**Found and fixed the same day, by the undo tests above.** Not a collaboration
+bug at all: one person, one browser. Type into a slide, delete the slide, undo
+the deletion — and the slide came back with every keystroke since the last
+publish missing.
+
+Undo restores a deleted slide from its HTML mirror rather than from the
+fragment; the fragment's own items do not come back. That was harmless while
+the mirror was rewritten on a microtask after every edit, so the mirror was
+never more than a tick out of date. `[P43]` moved the mirror to publish
+boundaries only — correctly, for the reasons recorded there — and in doing so
+turned a stale mirror from a theoretical state into the normal one. The hazard
+was introduced by the fix for a different bug, which is worth remembering: the
+cost was not in the change's own behaviour but in a second path that had been
+quietly relying on the old one.
+
+Deleting is now a mirror boundary, like publishing. One serialization of the
+fragments actually edited, at a moment that is already a write.
+
+**What it cannot cover**, asserted in the tests so it stays known: prose a
+collaborator is typing at the instant of deletion has not arrived, so it is
+not in the mirror and nothing at that moment could have written it down. Both
+peers still agree on the result, so this is lost work rather than a split
+document. It is a further argument for telling a collaborator that a slide
+they are typing in has been deleted.
