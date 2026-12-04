@@ -788,3 +788,38 @@ not in the mirror and nothing at that moment could have written it down. Both
 peers still agree on the result, so this is lost work rather than a split
 document. It is a further argument for telling a collaborator that a slide
 they are typing in has been deleted.
+
+### What two people at two keyboards found (2026-12-04)
+
+The tests above were written because nobody could test collaboration by hand.
+Then we tested it by hand anyway — Joe as the owner, Claude driving a second
+browser as a collaborator — and it found three defects in one sitting, none of
+which any document-layer test could have seen. All three were in the editor
+around the document rather than in the document.
+
+- **The toolbar emptied on the first "Invite collaborators".** Promoting a
+  draft set the owner's room but not their role, and since `[P44]` an unknown
+  role holds the writer's chrome back. The person creating the room waited to
+  be told they could write.
+- **The title field could not be typed in.** It read its value from the shared
+  title, so a collaborator editing the title slide's headline overwrote it
+  keystroke by keystroke. Renaming a timeline while somebody edited the
+  headline was not slow or lossy, it was impossible — the rename only says
+  "set by hand" when it commits, so the headline kept deriving the whole time.
+- **A glance at the title field claimed the title.** Any non-empty commit
+  marked the title set by hand, and the field committed on blur whether or not
+  anything was typed. Opening it and thinking better of it severed the title
+  from the headline for good, silently.
+
+The second and third compound: a field being overwritten, then blurred,
+committed the *collaborator's* headline as the *owner's* rename.
+
+Afterwards, on a fresh room, the thing H4 was for: with the title tracking the
+headline, the owner renamed while the collaborator typed into the headline.
+The rename survived, both screens agreed, and six further headline edits left
+it alone. The one-way door holds in the app, not only in the tests.
+
+**Worth remembering when deciding where to spend testing effort.** The suites
+added today cover the document layer thoroughly and found four defects there.
+Two people at two keyboards for half an hour found three more, in the layer the
+suites cannot reach. Neither substitutes for the other.
