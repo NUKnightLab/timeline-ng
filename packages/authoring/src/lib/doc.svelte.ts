@@ -701,7 +701,7 @@ export class TimelineDoc {
    * serialization of the fragments actually edited, at a moment that is
    * already a write, and only for prose this document has seen: text a
    * collaborator is typing at this instant has not arrived yet and cannot be
-   * written down. See docs/roadmap.md.
+   * written down. See docs/collaboration-findings.md.
    */
   removeEvent(key: string): void {
     this.flushMirrors();

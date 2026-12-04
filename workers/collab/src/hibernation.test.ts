@@ -18,7 +18,7 @@
  * room with no sockets at all, under both `webSockets` settings, so it is
  * not something about this worker. That leaves one claim still unverified:
  * that a socket outlives the object holding it and goes on working. Retry
- * the helper when the plugin updates; until then see docs/roadmap.md.
+ * the helper when the plugin updates; until then see docs/collaboration-findings.md.
  */
 import { describe, it, expect } from 'vitest';
 import { env, abortAllDurableObjects, runInDurableObject, runDurableObjectAlarm } from 'cloudflare:test';

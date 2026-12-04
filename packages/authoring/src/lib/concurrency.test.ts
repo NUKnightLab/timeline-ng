@@ -7,7 +7,7 @@
  * browsers, which exercises merging but never contention: however fast the
  * tester switches windows, the edits still arrive in sequence. The mirror
  * change ([P43]) was aimed squarely at concurrent typing in one field, so
- * that was the one claim the testing could not reach. See docs/roadmap.md.
+ * that was the one claim the testing could not reach. See docs/collaboration-findings.md.
  *
  * The relay these run on is in relayRoom.testkit.ts.
  */

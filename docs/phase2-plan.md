@@ -42,7 +42,7 @@ hibernation behaviour have tests that run in workerd against a real Durable Obje
 3. **Hibernation has only been half verified**, and the rest needs (2). The state-reset hazard is
    tested; that a socket outlives the object holding it is not, because the test helper for it
    hangs and because nothing has run where eviction is Cloudflare's decision rather than ours. See
-   docs/roadmap.md.
+   [collaboration-findings.md](collaboration-findings.md).
 
 4. **The retention policy may need to go past Northwestern before anyone outside sees this** —
    [A4]. Not a blocker for code, and the longest lead time on the list, so it is the one to start
@@ -51,7 +51,7 @@ hibernation behaviour have tests that run in workerd against a real Durable Obje
 **Cuttable:** Stage 6, live cursors. Purely additive, and the plan always said it goes first if
 anything runs long.
 
-**Known defects and open questions** live in docs/roadmap.md under the collaboration headings.
+**Known defects and open questions** live in [collaboration-findings.md](collaboration-findings.md).
 None of them blocks a pilot on their own; the one most likely to be noticed is a read-only
 collaborator's view flashing as edits arrive, which is a player fix rather than a server one.
 

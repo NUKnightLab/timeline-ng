@@ -5,7 +5,7 @@
  * hand: arriving late, dropping off, publishing while somebody types, and two
  * people deciding what the timeline is called.
  *
- * These were listed in docs/roadmap.md as claims nobody had checked. The
+ * These were listed in docs/collaboration-findings.md as claims nobody had checked. The
  * relay is in relayRoom.testkit.ts; it can hold a peer's updates back, take a
  * peer offline, and let a new one arrive mid-session.
  */
@@ -208,7 +208,7 @@ describe('two people naming the timeline', () => {
 
     // Known, and asserted so it stays known. Which of two simultaneous titles
     // wins is last-writer-wins, as it is for any renaming — see the renaming
-    // decision in docs/roadmap.md. What matters is that it is recoverable:
+    // decision in docs/collaboration-findings.md. What matters is that it is recoverable:
     // the flag survives, so the author retypes the title once and no headline
     // edit takes it away again.
     expect(['Typed by hand', 'From the headline']).toContain(a.title);

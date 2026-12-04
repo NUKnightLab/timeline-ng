@@ -212,7 +212,7 @@ describe('undoing a slide deletion', () => {
     // could have written them down. Both peers agree on the result, so this
     // is lost work rather than a split document — and it is an argument for
     // telling a collaborator that a slide they are typing in has been
-    // deleted, which is the open question in docs/roadmap.md.
+    // deleted, which is the open question in docs/collaboration-findings.md.
     expect(shown(a)).not.toContain('midair ');
     expect(shown(b)).toBe(shown(a));
   });

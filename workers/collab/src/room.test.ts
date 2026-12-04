@@ -5,7 +5,7 @@
  * a socket message handler on a stateful object, and the only honest question
  * to ask it is whether an edit reached the other people in the room. So these
  * run in workerd against a real Durable Object, with real sockets — see
- * vitest.config.ts, and docs/roadmap.md for why this went untested until now.
+ * vitest.config.ts, and docs/collaboration-findings.md for why this went untested until now.
  *
  * The entry point authenticates and the room authorizes ([P4]); these call
  * the room directly with the headers the entry point would have set, which is
