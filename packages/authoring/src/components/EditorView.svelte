@@ -395,8 +395,14 @@
   $effect(() => { if (editingTitle) titleInputEl?.focus(); });
 
   function commitTitle(val: string) {
-    ontitlechange(val.trim());
     editingTitle = false;
+    // Clicking into the field and out again is not renaming, and it used to
+    // commit the title as it stood. Any non-empty commit marks the title as
+    // set by hand, which severs it from the title slide's headline for good
+    // — so opening this field and thinking better of it quietly took the
+    // headline off the title, with nothing typed and nothing shown.
+    if (val.trim() === timelineTitle.trim()) return;
+    ontitlechange(val.trim());
   }
 
   const previewStartIndex = $derived.by(() => {
