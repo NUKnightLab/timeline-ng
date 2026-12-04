@@ -370,6 +370,28 @@
   let editingTitle = $state(false);
   let titleInputEl = $state<HTMLInputElement | null>(null);
 
+  /**
+   * What is in the field while it is being typed in.
+   *
+   * Held here rather than read from `timelineTitle`, because that is shared:
+   * until the author commits, nothing has said the title was set by hand, so
+   * a collaborator editing the title slide's headline goes on deriving a new
+   * title from it — and each one landed in this input and overwrote what was
+   * half-typed in it. Renaming a timeline while somebody else edited the
+   * headline was not slow or lossy, it was impossible.
+   *
+   * The draft starts from the title as it stood when editing began and is the
+   * field's only source afterwards. Incoming titles still change what the
+   * rest of the app shows; they just stop reaching into this one field while
+   * somebody is using it.
+   */
+  let titleDraft = $state('');
+
+  function startEditingTitle() {
+    titleDraft = timelineTitle;
+    editingTitle = true;
+  }
+
   $effect(() => { if (editingTitle) titleInputEl?.focus(); });
 
   function commitTitle(val: string) {
@@ -637,13 +659,13 @@
       <input
         class="subnav-title-input"
         bind:this={titleInputEl}
-        value={timelineTitle}
+        bind:value={titleDraft}
         placeholder="Untitled timeline"
-        onblur={(e) => commitTitle((e.target as HTMLInputElement).value)}
-        onkeydown={(e) => { if (e.key === 'Enter') commitTitle((e.target as HTMLInputElement).value); if (e.key === 'Escape') editingTitle = false; }}
+        onblur={() => commitTitle(titleDraft)}
+        onkeydown={(e) => { if (e.key === 'Enter') commitTitle(titleDraft); if (e.key === 'Escape') editingTitle = false; }}
       />
     {:else}
-      <button class="subnav-title-btn" onclick={() => (editingTitle = true)} title="Click to edit title">
+      <button class="subnav-title-btn" onclick={startEditingTitle} title="Click to edit title">
         <span class="title-text">{timelineTitle || 'Untitled timeline'}</span><span class="title-pencil" aria-hidden="true">✎</span>
       </button>
     {/if}
