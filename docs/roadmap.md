@@ -719,12 +719,27 @@ checked. Roughly in order of how much a defect would cost:
   sentence lands after it — the alternative being the app believing that
   sentence had been published. A collaborator sees the same published state,
   since the snapshot is in the shared document.
-- **Removal mid-edit.** Still open, and it needs infrastructure rather than a
-  test: the enforcement is a capability check inside the room's message
-  handler (`room.ts`, where a peer without write may send `SYNC_STEP1` and
-  nothing else), and `workers/collab` runs plain vitest with no Durable Object
-  harness. Reaching it means `@cloudflare/vitest-pool-workers`, which is worth
-  doing on its own and would also cover hibernation.
+- ~~**Removal mid-edit.**~~ Done 2026-12-04, `workers/collab/src/room.test.ts`,
+  once there was a harness to do it with. Eleven tests in workerd against a
+  real Durable Object with real sockets: an unpromoted draft and an uninvited
+  account are both refused a socket; a read-only collaborator who sends an
+  edit anyway has it reach neither the other people in the room nor storage,
+  while still being able to ask what the document says; removal closes the
+  socket with 4403, stops their edits reaching anyone, and refuses them a new
+  socket; and demotion to read-only keeps the socket open while silencing it.
+  A writer's edit in the same room is asserted to arrive, so none of it can
+  pass on a room that relays nothing. Backing the capability check out fails
+  three of them.
+
+  Note for whoever adds more: the harness is `@cloudflare/vitest-plugin`, not
+  `@cloudflare/vitest-pool-workers`, which has been renamed and deprecated —
+  and which still peers on vitest 4, so taking the old name would have pinned
+  this package a major version behind the rest of the repo. The plugin reads
+  `wrangler.jsonc`, so a test room has the bindings and migrations the real
+  one does. `Cloudflare.Env` is declared by hand in `src/cloudflare-test.d.ts`
+  rather than generated: `wrangler types` now emits the whole runtime surface
+  and wants `@cloudflare/workers-types` removed in exchange, which is a
+  migration worth doing deliberately rather than as a side effect of this.
 - ~~**The title and the title slide's headline.**~~ Done, and it was broken.
   See below.
 
