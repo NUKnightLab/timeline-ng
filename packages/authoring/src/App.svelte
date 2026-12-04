@@ -1507,6 +1507,12 @@
     collabId = id;
     collaborators = {};
     collabIsOwner = true; // we just claimed it
+    // And so can write, which has to be said rather than waited for. Until
+    // the role is known the editor holds the writer's chrome back ([P44]) —
+    // right for somebody opening an invitation, wrong here, where the person
+    // promoting the draft is the one who just created the room. Leaving it
+    // null emptied their toolbar until membership answered.
+    collabCanWrite = true;
     collabOwner = owner;
     // Promotion builds the collaboration state rather than tearing it down,
     // but it is still a new run of it, and the flag it sets by hand is one an
