@@ -34,10 +34,13 @@ hibernation behaviour have tests that run in workerd against a real Durable Obje
    when it is not, so there is no way for them to tell whether their work is waiting to be
    published. [P16] says state rather than a count; the state is the part still missing.
 
-2. **There is nowhere to deploy to.** No `env` block, no `drafts.knightlab.com` DNS record, no R2
-   bucket outside this machine — see the comments in `workers/collab/wrangler.jsonc` and the
-   disabled `deploy` script. This is operational rather than a decision ([A1]), and nothing else on
-   this list can be finished without it.
+2. **It has never been deployed.** As of 2026-12-07 it *can* be: both R2 buckets exist
+   (`knightlab-drafts-media`, `knightlab-drafts-media-stg`), `wrangler.jsonc` has production and
+   staging environments whose bindings both validate under `--dry-run`, the hostnames are custom
+   domains Wrangler creates on deploy, and `deploy` / `deploy:stg` are restored. What is left is
+   running them, and then [P20]'s re-consent: every signed-in author holds a session without the
+   `rpc:` permission and has to re-authorize. This is operational rather than a decision ([A1]),
+   and item 3 cannot be finished without it.
 
 3. **Hibernation has only been half verified**, and the rest needs (2). The state-reset hazard is
    tested; that a socket outlives the object holding it is not, because the test helper for it
@@ -372,8 +375,16 @@ quietly widening this one.
 *Two notes for whoever sets it up.* The DID document is **not load-bearing in Phase 2**: nothing
 resolves it, since the PDS does not check `aud` and we verify the user rather than ourselves. Serve
 one anyway — it is cheap, a 404 at a published `did:web` is a bad look, and Phase 3 may want it.
-And this needs a DNS record in the existing `knightlab.com` zone (the one `og-preview`'s wrangler
-config already names) plus its `knilab.com` counterpart, which is Joe's to add, not the Worker's.
+The Worker serves it at `/.well-known/did.json`, derived from `SERVICE_DID` rather than written out
+per environment, so staging cannot publish production's identity.
+
+~~And this needs a DNS record in the existing `knightlab.com` zone plus its `knilab.com`
+counterpart, which is Joe's to add, not the Worker's.~~ **Struck 2026-12-07.** Nothing lives on
+these hostnames but the Worker, which makes them Workers *custom domains* rather than routes:
+Wrangler creates the DNS record and the certificate on deploy, so there is no record to add by
+hand. The paragraph assumed `og-preview`'s shape, and `og-preview` needs an existing record only
+because it routes on a path of a host that already resolves. Both zones are on the same Cloudflare
+account (confirmed 2026-12-07).
 
 **[P20] Budget for re-consent.** A scope is fixed at authorization, so every currently signed-in
 author holds a session without the new permission. They cannot be upgraded silently — the first

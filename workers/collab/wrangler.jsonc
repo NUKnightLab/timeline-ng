@@ -1,26 +1,22 @@
 {
-  // No `env` block, and that is deliberate rather than unfinished.
-  //
-  // Stages 1, 2 and 4 are done: the worker authenticates, enforces access
-  // control, and holds collaborators' media until the owner publishes. What
-  // is missing is an environment to deploy *to* — drafts.knightlab.com does
-  // not resolve, the R2 bucket does not exist outside this machine, and
-  // hibernation has only ever run where wrangler dev simulates it, which it
-  // cannot force. Add those, re-check hibernation on the first real deploy,
-  // and restore `deploy` in package.json.
-  //
-  // `wrangler dev` is unaffected and is how this is meant to be run today.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "timeline-collab",
   "main": "src/index.ts",
   "compatibility_date": "2026-07-20",
+
+  // ── Local development ──────────────────────────────────────────────────
+  // `wrangler dev` uses the top level. Everything here points at the devnet;
+  // nothing in this block names a resource that exists in the account.
   "vars": {
     // Our own identity ([P26]) and the one method we accept ([P27]). A token
-    // minted for any other audience or method is refused.
+    // minted for any other audience or method is refused. The `#collab`
+    // fragment is mandatory, not decorative — see [P27]: a `rpc:` permission's
+    // audience must be a service reference, and a bare DID is dropped from the
+    // granted scope silently.
     "SERVICE_DID": "did:web:drafts.devnet.internal#collab",
     "SERVICE_LXM": "com.knightlab.drafts.connect",
     // Local dev default: the devnet PLC. Production resolves against the real
-    // directory, so this is overridden per environment when one exists.
+    // directory.
     "PLC_URL": "http://localhost:2582",
     // The dev authoring app. Only the HTTP endpoints need this; the socket
     // handshake is not subject to CORS.
@@ -34,11 +30,66 @@
   "r2_buckets": [
     // Collaborators' media, content-addressed, until the owner publishes and
     // the bytes are re-uploaded to their repo — docs/phase2-plan.md [P12].
-    { "binding": "MEDIA", "bucket_name": "timeline-collab-media" }
+    // Simulated locally by `wrangler dev`; no bucket of this name exists.
+    { "binding": "MEDIA", "bucket_name": "knightlab-drafts-media-dev" }
   ],
   "migrations": [
     // SQLite-backed, which is what the free plan allows and the right choice
     // here regardless — see docs/phase2-plan.md §10.8.
     { "tag": "v1", "new_sqlite_classes": ["DraftRoom"] }
-  ]
+  ],
+
+  // ── Deployed environments ──────────────────────────────────────────────
+  // `vars`, `durable_objects` and `r2_buckets` are *not* inherited from the
+  // top level by an `env` block — Wrangler replaces them wholesale rather than
+  // merging. Repeating them is not duplication to be tidied away later: delete
+  // a binding here and the deployed Worker simply does not have it.
+  //
+  // `custom_domain` rather than a route pattern, because nothing else lives on
+  // these hostnames. Wrangler creates the DNS record and the certificate on
+  // deploy, so there is no record to add by hand — which is a correction to
+  // the note in [P26], written before anyone checked. A route pattern would
+  // need a proxied placeholder record to attach to, which is the shape
+  // `og-preview` uses only because it routes on a path of a host that already
+  // resolves.
+  "env": {
+    "staging": {
+      "routes": [
+        { "pattern": "drafts.knilab.com", "custom_domain": true }
+      ],
+      "vars": {
+        "SERVICE_DID": "did:web:drafts.knilab.com#collab",
+        "SERVICE_LXM": "com.knightlab.drafts.connect",
+        "PLC_URL": "https://plc.directory",
+        "ALLOWED_ORIGINS": "https://timeline.knilab.com"
+      },
+      "durable_objects": {
+        "bindings": [
+          { "name": "DRAFT", "class_name": "DraftRoom" }
+        ]
+      },
+      "r2_buckets": [
+        { "binding": "MEDIA", "bucket_name": "knightlab-drafts-media-stg" }
+      ]
+    },
+    "production": {
+      "routes": [
+        { "pattern": "drafts.knightlab.com", "custom_domain": true }
+      ],
+      "vars": {
+        "SERVICE_DID": "did:web:drafts.knightlab.com#collab",
+        "SERVICE_LXM": "com.knightlab.drafts.connect",
+        "PLC_URL": "https://plc.directory",
+        "ALLOWED_ORIGINS": "https://timeline.knightlab.com"
+      },
+      "durable_objects": {
+        "bindings": [
+          { "name": "DRAFT", "class_name": "DraftRoom" }
+        ]
+      },
+      "r2_buckets": [
+        { "binding": "MEDIA", "bucket_name": "knightlab-drafts-media" }
+      ]
+    }
+  }
 }

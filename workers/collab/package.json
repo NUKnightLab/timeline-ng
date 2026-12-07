@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "echo 'workers/collab has no production environment yet. Stage 2 and Stage 4 of docs/phase2-plan.md are done \u2014 it authenticates, enforces access control and holds collaborators media \u2014 but nothing has created drafts.knightlab.com, the R2 bucket or an env block, and hibernation has never run anywhere wrangler dev could not simulate it. Add those, re-check hibernation, and restore this script.' >&2 && exit 1",
+    "deploy": "wrangler deploy --env production",
+    "deploy:stg": "wrangler deploy --env staging",
     "typecheck": "tsc --noEmit",
     "test": "vitest",
     "test:run": "vitest run"

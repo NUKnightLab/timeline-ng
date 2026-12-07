@@ -77,6 +77,20 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
 
     const url = new URL(request.url);
+
+    // Our own DID document, before authentication because the whole point of
+    // it is that a stranger can read it.
+    //
+    // Not load-bearing in Phase 2 — nothing resolves it, since the PDS does
+    // not check `aud` and we verify the user rather than ourselves ([P26]).
+    // Served anyway: a 404 at a published `did:web` is a bad look, and Phase
+    // 3 may want it.
+    if (url.pathname === '/.well-known/did.json') {
+      return new Response(JSON.stringify(serviceDidDocument(env), null, 2), {
+        headers: { 'content-type': 'application/did+json', ...cors },
+      });
+    }
+
     // `/draft/<id>` upgrades to a socket; the rest are ordinary requests the
     // room answers. The list is exhaustive on purpose — a path the room
     // handles but this does not reach it is a 404 from the wrong place, which
@@ -126,6 +140,43 @@ export default {
     return withCors;
   },
 };
+
+/**
+ * The `did:web` document for `SERVICE_DID` — ours, not a caller's.
+ *
+ * Named apart from the handler's `didDocument`, which is the *issuer's*: that
+ * one is a `const` inside `fetch`, so it shadowed a plainer name for the whole
+ * scope and the first call hit its temporal dead zone. A 500 on the one route
+ * that takes no token.
+ *
+ * Derived from that one var rather than written out per environment, so
+ * staging cannot end up publishing production's identity — the failure that
+ * would be hardest to notice, since both would resolve and look right.
+ *
+ * The `type` is ours to choose: no registered service type covers a draft
+ * store, and nothing consumes this in Phase 2. The service `id` is the
+ * fragment [P27] requires, so the document answers the reference that a
+ * `rpc:` audience actually names.
+ */
+function serviceDidDocument(env: Env): unknown {
+  const hash = env.SERVICE_DID.indexOf('#');
+  const did = hash === -1 ? env.SERVICE_DID : env.SERVICE_DID.slice(0, hash);
+  const fragment = hash === -1 ? '#collab' : env.SERVICE_DID.slice(hash);
+  // did:web encodes the port as %3A and path segments as colons; a bare host
+  // is all we ever use, so decoding is enough to get back to an origin.
+  const host = decodeURIComponent(did.slice('did:web:'.length).split(':')[0]);
+  return {
+    '@context': ['https://www.w3.org/ns/did/v1'],
+    id: did,
+    service: [
+      {
+        id: fragment,
+        type: 'KnightLabDraftStore',
+        serviceEndpoint: `https://${host}`,
+      },
+    ],
+  };
+}
 
 /** The `iss` claim, read without verifying. Only used to find the key. */
 function readIssuer(token: string): string | null {

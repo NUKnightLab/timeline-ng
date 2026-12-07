@@ -5,12 +5,19 @@
  * `wrangler types`, which now emits the whole runtime type surface and wants
  * `@cloudflare/workers-types` removed in exchange. That migration is worth
  * doing on its own terms, not as a side effect of adding a test harness, so
- * this names the one binding the tests reach for.
+ * this names the bindings the tests reach for, and nothing else.
+ *
+ * The vars are here because a test that asserts the DID document matches the
+ * environment has to read the environment to do it — asserting against a
+ * literal would pass in every environment, including the one publishing the
+ * wrong identity, which is the failure those tests exist for.
  */
 /// <reference types="@cloudflare/vitest-plugin/types" />
 
 declare namespace Cloudflare {
   interface Env {
     DRAFT: DurableObjectNamespace;
+    SERVICE_DID: string;
+    SERVICE_LXM: string;
   }
 }
