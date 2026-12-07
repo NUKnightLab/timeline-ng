@@ -589,13 +589,28 @@ path wins. [P26] calls the document not load-bearing in Phase 2, so this is
 tidiness rather than a blocker, but a published `did:web` answering with an SSO
 redirect is the exact bad look that paragraph wanted to avoid.
 
-One thing to watch when it is made. Cloudflare's policies page says Bypass
-"will not function" when a Worker intercepts the request, and here the Worker
-*is* the origin on a custom domain — whether that counts is unclear, and the
-honest way to find out is to make it and fetch the document. If Bypass turns
-out not to apply, the documented alternative is to configure that path as a
-self-hosted **public** application, which reaches the same place by a route
-that does not depend on policy evaluation order.
+The caveat raised here first — that Bypass "will not function" when a Worker
+intercepts the request — was overstated, and reading the sentence rather than
+remembering it settles it. The documented limitation is about "Bypass policies
+*which contain device posture check rules*". Ours has one selector, Everyone,
+and no posture check, so it does not apply. Nor is there a "public application"
+type to prefer instead: Bypass with Everyone is the documented way to make a
+path public, and the policies page gives this exact shape — an application
+scoped to a host and path, with Action Bypass and Include Everyone.
+
+Both applications are the **public hostname** kind (the dashboard calls it
+*Public DNS*), not the *Workers* kind, even though the origin is a Worker.
+`drafts.knilab.com` has a DNS record in an active zone and resolves publicly,
+which is the docs' definition of a public hostname application; the existing
+wildcard already gates it by hostname, which proves it matches that way; and
+path-scoped applications are documented only for the public type, which the
+`/.well-known/` one needs. What the *Workers* destination type is for is not
+documented anywhere we could find — a gap worth knowing about rather than a
+decision we made.
+
+Two things Bypass costs, from the same page: requests under it "are not
+logged", and "security settings revert to the defaults configured for the
+zone". For a static DID document, both are fine.
 
 Item 3 of the plan's *Pick up here* — hibernation where eviction is
 Cloudflare's decision — stays blocked until staging is reachable end to end.
