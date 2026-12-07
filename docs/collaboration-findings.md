@@ -551,6 +551,43 @@ request; whether that describes this shape, where the Worker *is* the origin on
 a custom domain, is unclear and worth finding out by trying rather than
 assuming.
 
-Until one of them is done, staging is deployed and only half testable, and item
-3 of the plan's *Pick up here* — hibernation where eviction is Cloudflare's
-decision — stays blocked on it.
+**Decided (2026-12-07): a dedicated Access application for
+`drafts.knilab.com`**, carrying the same policy as the wildcard plus the CORS
+settings, so configuring CORS for this service does not loosen preflight rules
+across all of staging.
+
+Setting that up turned out not to be the whole job, and the rest was ours.
+
+- **The cookie still would not have been sent.** Access's CORS setting answers
+  the preflight; the request after it is a separate thing, and a browser
+  withholds cookies from a cross-origin fetch unless asked. None of the three
+  calls in `collabApi.ts` asked. They now pass `credentials: 'include'`, and
+  the Worker answers with `Access-Control-Allow-Credentials`, which the browser
+  requires before it will hand such a response to the page. The origin was
+  already echoed from an allowlist rather than `*`, which had to be true
+  already: that combination is refused outright, and only in the console.
+- **A deployed build had no collaboration in it at all.** `collabAvailable()`
+  is false unless `VITE_COLLAB_URL` and `VITE_COLLAB_DID` are set, and
+  `scripts/deploy.sh` set neither — so stg and prd builds would have shipped
+  with no Collaborate button and nothing to notice missing. The client metadata
+  for both environments already carried the right `rpc:` scope, which is what
+  made the gap easy to miss: the half that needed a decision was done, and the
+  half that was only wiring was not.
+
+The dashboard values mirror the Worker's own: origin
+`https://timeline.knilab.com`, methods `GET, POST, PUT, OPTIONS`, headers
+`Authorization, Content-Type`, credentials on. They are a second copy of
+`ALLOWED_ORIGINS` living in a dashboard, because a configured preflight
+response "never reaches your origin" — worth knowing before someone changes one
+and not the other.
+
+Still open: the DID document is behind the gate like everything else, and a
+`did:web` resolver never has a session. A second Access application scoped to
+`drafts.knilab.com/.well-known/` with a Bypass policy would fix it, since the
+more specific path wins. [P26] says the document is not load-bearing in Phase
+2, so this is tidiness rather than a blocker — but a published `did:web` that
+answers with an SSO redirect is exactly the bad look that paragraph wanted to
+avoid.
+
+Item 3 of the plan's *Pick up here* — hibernation where eviction is
+Cloudflare's decision — stays blocked until staging is reachable end to end.

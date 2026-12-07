@@ -10,6 +10,8 @@ case $target in
     CLIENT_METADATA_SRC=packages/authoring/public/client-metadata.stg.json
     EMBED_BASE_URL="https://timeline.knilab.com/ng/embed/"
     SHARE_BASE_URL="https://timeline.knilab.com/ng/share"
+    COLLAB_URL="wss://drafts.knilab.com"
+    COLLAB_DID="did:web:drafts.knilab.com#collab"
     ;;
   prd)
     BUCKET=timeline.knightlab.com
@@ -17,6 +19,8 @@ case $target in
     CLIENT_METADATA_SRC=packages/authoring/public/client-metadata.prd.json
     EMBED_BASE_URL="https://timeline.knightlab.com/ng/embed/"
     SHARE_BASE_URL="https://timeline.knightlab.com/ng/share"
+    COLLAB_URL="wss://drafts.knightlab.com"
+    COLLAB_DID="did:web:drafts.knightlab.com#collab"
     ;;
   *)
     echo "You must specify either 'prd' or 'stg'" 1>&2
@@ -24,10 +28,17 @@ case $target in
     ;;
 esac
 
+# `collabAvailable()` is false unless both of these are set, and a build
+# without them has no collaboration in it at all — no Collaborate button, no
+# rooms, nothing to notice missing. The DID must match the `aud` in
+# `$CLIENT_METADATA_SRC`'s scope, where it appears percent-encoded as `%23`
+# because it is inside a scope string; here it is a plain `#`.
 VITE_ATPROTO_PLC_URL=https://plc.directory \
   VITE_ATPROTO_HANDLE_RESOLVER=https://bsky.social \
   VITE_ATPROTO_ALLOW_HTTP=false \
   VITE_ATPROTO_CLIENT_ID="$CLIENT_ID" \
+  VITE_COLLAB_URL="$COLLAB_URL" \
+  VITE_COLLAB_DID="$COLLAB_DID" \
   pnpm run build
 
 if [ $? -ne 0 ]; then
