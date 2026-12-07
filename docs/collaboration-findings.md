@@ -585,6 +585,20 @@ may enter, but only after authenticating. Only **Bypass** skips Access. The
 symptom is a 302 to the login page from an application that is plainly matching
 the right path.
 
+A third bypass turned out to be needed, on the other host, and it had nothing
+to do with collaboration. `https://timeline.knilab.com/ng/client-metadata.json`
+was behind Access too. The PDS fetches that document server-side during
+sign-in, with no session and no way to get one, so it was reading a login page
+instead of a client registration. Staging OAuth could never have worked against
+real ATProto; nothing had exercised it end to end to notice. A Bypass/Everyone
+application on that exact path (no wildcard) fixes it, and the document is
+public by design — production has always served its twin to anyone.
+
+What stays gated afterwards is the authoring app itself at
+`timeline.knilab.com/ng/`, which is right for staff-to-staff testing and wrong
+for any pilot with an outside collaborator. That is a question for the pilot,
+not for Phase 2.
+
 Setting that up turned out not to be the whole job, and the rest was ours.
 
 - **The cookie still would not have been sent.** Access's CORS setting answers
