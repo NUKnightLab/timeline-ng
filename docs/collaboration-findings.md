@@ -567,6 +567,24 @@ flagged above never arises. Cloudflare's caveat on the toggle — use it "only i
 you have CORS enforcement established in your origin server" — is the condition
 we already meet.
 
+**Working, 2026-12-07.** Two Access applications on `drafts.knilab.com`: one
+for the host, carrying the staff policy and **Bypass options requests to
+origin**; one for `.well-known/*`, carrying a single **Bypass / Everyone**
+policy. Verified from an unauthenticated shell:
+
+- `GET /.well-known/did.json` -> 200, `content-type: application/did+json`,
+  `id: did:web:drafts.knilab.com`.
+- `OPTIONS /authorized` with an `Origin` of `https://timeline.knilab.com` -> 204
+  carrying the Worker's own CORS headers, origin echoed specifically and
+  `Access-Control-Allow-Credentials: true`. Before the change this was a 403.
+- `GET /` -> still 302 to Access, which is the point: staging stays staff-only.
+
+One thing cost a round trip and is worth knowing. A policy's Action defaults to
+**Allow**, and Allow with an Everyone selector still demands a login — anyone
+may enter, but only after authenticating. Only **Bypass** skips Access. The
+symptom is a 302 to the login page from an application that is plainly matching
+the right path.
+
 Setting that up turned out not to be the whole job, and the rest was ours.
 
 - **The cookie still would not have been sent.** Access's CORS setting answers
