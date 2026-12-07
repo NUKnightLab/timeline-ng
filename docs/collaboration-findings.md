@@ -556,6 +556,17 @@ assuming.
 settings, so configuring CORS for this service does not loosen preflight rules
 across all of staging.
 
+Two corrections to the above, from the docs rather than from guessing at the
+dashboard. The CORS block is not in the "Add an application" wizard's early
+steps: it is on the **Additional settings** tab at the end of creation, or
+afterwards under **Edit > Advanced settings > Cross-Origin Resource Sharing
+(CORS) settings**. And that block offers a toggle, **Bypass options requests to
+origin**, which is the better fit here: `OPTIONS` reaches the Worker, which
+already answers it from `ALLOWED_ORIGINS`, so the duplicate-config hazard
+flagged above never arises. Cloudflare's caveat on the toggle — use it "only if
+you have CORS enforcement established in your origin server" — is the condition
+we already meet.
+
 Setting that up turned out not to be the whole job, and the rest was ours.
 
 - **The cookie still would not have been sent.** Access's CORS setting answers
