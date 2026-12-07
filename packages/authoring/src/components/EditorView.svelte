@@ -1466,16 +1466,20 @@
    * Shaped like the buttons either side of it. The first attempt stripped the
    * chrome so it still read as the status text it replaced, which left one
    * bare run of text in a row of bordered controls — it looked like something
-   * had failed to render. Amber is all it keeps of being a status line.
+   * had failed to render. The chassis is `.btn-settings`, down to the padding:
+   * an outlined amber button sat next to the orange Preview read as a weaker
+   * sibling of it, an action competing with the actions. Grey puts it back
+   * among the quiet controls and leaves the amber on the label, which is the
+   * only part that is telling you something.
    *
    * `.subnav button` already drops Orangeline's margin, text-transform and
    * weight; `text-shadow` is the one it does not.
    */
   .btn-why {
-    background: transparent;
-    border: 1px solid #d6a461;
+    background: #e5e7eb;
+    border: 1px solid #9ca3af;
     color: #b45309;
-    padding: 0.2rem 0.6rem;
+    padding: 0.25rem 0.75rem;
     font-size: 0.8rem;
     font-family: inherit;
     cursor: pointer;
@@ -1483,8 +1487,8 @@
     white-space: nowrap;
     text-shadow: none;
   }
-  .btn-why:hover { border-color: #b45309; background: #fdf3e3; }
-  .btn-why[aria-expanded="true"] { background: #fdf3e3; }
+  .btn-why:hover { background: #d1d5db; }
+  .btn-why[aria-expanded="true"] { background: #d1d5db; }
 
   /*
    * One line in the sheet Share and Collaborate open into, so it inherits the
