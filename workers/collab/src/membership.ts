@@ -107,7 +107,7 @@ export function asPresent(membership: Membership): Membership {
 /** Nobody is a collaborator on their own timeline — [P22]. */
 export class OwnerCannotBeCollaborator extends Error {
   constructor() {
-    super('The owner already has every capability; adding them as a collaborator would create a second answer.');
+    super('The owner cannot be added as a collaborator on their own timeline.');
     this.name = 'OwnerCannotBeCollaborator';
   }
 }
