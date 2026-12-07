@@ -507,22 +507,50 @@ redirect, so `drafts.knightlab.com` ought to come up public. Worth confirming on
 the first production deploy rather than assuming, since one host answering
 publicly does not prove the absence of a policy that could name another.
 
-**A bypass is not a convenience here, it is the only way the protocol works.**
-Two of the three things this service does are incompatible with a login gate in
-front of it. `did:web:drafts.knilab.com` resolves by anonymous fetch of
-`/.well-known/did.json`, and an SSO redirect is not a DID document. And a
-browser opening a WebSocket cannot carry an Access session into the handshake,
-so every room connection fails before the Worker sees it. Bypassing only
-`/.well-known/*` fixes the first and leaves the second, which is to say it fixes
-nothing worth having.
+**A bypass is one way out, but not the only one, and the first draft of this
+entry was wrong to say otherwise.** Joe asked the right question — does a staff
+member's own browser not carry its Access session into all of this? — and
+mostly it does. Checking Cloudflare's docs rather than reasoning from the shape
+of it:
 
-**Access would not be adding anything.** Every route except the DID document
-already requires an atproto service-auth token, verified against the issuer's
-own key with `aud`, `lxm` and `exp` checked here ([P4], [P27]). The gate in front
-would be a second, weaker authentication that knows nothing about rooms or
-roles — and it would strip the `Authorization` header this one travels in.
+- **The session cookie would be sent.** `CF_Authorization` on the application
+  domain defaults to `SameSite: None`, so a request from `timeline.knilab.com`
+  to `drafts.knilab.com` carries it. Ordinary fetches work for anyone logged in.
+- **WebSockets are undocumented.** Cloudflare has no page on Access and
+  WebSockets — the URL where one would live is a 404. Handshakes get no
+  preflight and would carry the cookie, so they probably work, but that is
+  inference, and the earlier claim that they *cannot* was invention.
+- **CORS preflight is a documented hard block.** `OPTIONS` returns 403
+  "regardless of whether you have logged in", because "the browser never
+  includes cookies with OPTIONS requests, by design". Every non-socket route
+  here sends `Authorization`, which forces a preflight, so promotion,
+  collaborators, membership, leave and media all fail — for a logged-in staff
+  member, in a browser that is otherwise fully authenticated.
+- **`did:web` stays broken** for anything that is not a browser, since a
+  resolver has no session, ever. [P26] already says the document is not
+  load-bearing in Phase 2, so this blocks nothing today.
+- **Access does not strip `Authorization`.** Asserted in the first draft of this
+  entry; not documented anywhere, and apparently untrue except where an
+  application opts into reading service tokens from that header.
 
-So: a Bypass policy for `drafts.knilab.com`, for everyone. Joe's to add, in
-Zero Trust rather than in DNS. Until then staging is deployed and untestable,
-and item 3 of the plan's *Pick up here* — hibernation where eviction is
-Cloudflare's decision — stays blocked on it.
+So there are two ways forward, and the choice is about staging, not about the
+protocol. **Configure CORS on the Access application** — Allow-Origin
+`https://timeline.knilab.com`, Allow-Credentials, and `Authorization` in
+Allow-Headers — and Access answers preflights itself while everything else
+rides the cookie; staging stays staff-only, which is the point of it. Or
+**Bypass the hostname**, which is simpler, and makes the service reachable to
+anyone though not usable: every route but the DID document still demands an
+atproto service-auth token ([P4], [P27]).
+
+Two things to watch whichever way it goes. Access's configured preflight
+response means the `OPTIONS` request "never reaches your origin", so the
+Worker's own CORS handling is bypassed for preflight and the two configurations
+have to agree — a second copy of `ALLOWED_ORIGINS`, living in a dashboard. And
+the policies page says Bypass "will not function" when a Worker intercepts the
+request; whether that describes this shape, where the Worker *is* the origin on
+a custom domain, is unclear and worth finding out by trying rather than
+assuming.
+
+Until one of them is done, staging is deployed and only half testable, and item
+3 of the plan's *Pick up here* — hibernation where eviction is Cloudflare's
+decision — stays blocked on it.
