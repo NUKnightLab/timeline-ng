@@ -367,6 +367,8 @@
   let shareButtonEl = $state<HTMLButtonElement | null>(null);
   let showCollab = $state(false);
   let warnBack = $state(false);
+  /** Whether the collaborator has asked who may publish. See the subnav. */
+  let showWhy = $state(false);
   let copiedEmbed = $state<'uri' | 'iframe' | 'aturi' | null>(null);
   let editingTitle = $state(false);
   let titleInputEl = $state<HTMLInputElement | null>(null);
@@ -755,11 +757,29 @@
             where the screen is the player and nothing they could do depends on
             the answer.
           -->
-          <span class="publish-status publish-status--pending">
-            {atUri ? 'Unpublished changes' : 'Not published yet'}
-          </span>
           {#if ownerHandle}
-            <span class="publish-owner">Only {ownerHandle} can publish</span>
+            <!--
+              Who can publish is the answer to a question the state raises, not
+              part of the state, and spelling it out every time cost more subnav
+              width than it was worth. It is a footnote now: `title` for a
+              pointer, the mark and the click for everyone else, since a native
+              tooltip reaches neither touch nor the keyboard on its own.
+            -->
+            <button
+              class="publish-status publish-status--pending publish-why"
+              aria-expanded={showWhy}
+              aria-controls="publish-why-note"
+              title={`Only ${ownerHandle} can publish`}
+              onclick={() => { showWhy = !showWhy; }}
+            >{atUri ? 'Unpublished changes' : 'Not published yet'}<span class="publish-why__mark" aria-hidden="true">†</span></button>
+            {#if showWhy}
+              <span class="publish-owner" id="publish-why-note">Only {ownerHandle} can publish</span>
+            {/if}
+          {:else}
+            <!-- No handle resolved yet: a state with no footnote to offer. -->
+            <span class="publish-status publish-status--pending">
+              {atUri ? 'Unpublished changes' : 'Not published yet'}
+            </span>
           {/if}
         {/if}
       {/if}
@@ -1422,6 +1442,29 @@
   .publish-status--pending {
     color: #b45309;
     white-space: nowrap;
+  }
+
+  /*
+   * The state as a footnote trigger. `.subnav button` already strips
+   * Orangeline's margin, text-transform and weight; the rest of a button's
+   * chrome goes here so it reads as the text it replaced, with only the mark
+   * and the cursor saying there is more.
+   */
+  .publish-why {
+    background: none;
+    border: 0;
+    padding: 0;
+    font-family: inherit;
+    font-size: 0.78rem;
+    text-shadow: none;
+    cursor: pointer;
+  }
+  .publish-why:hover { text-decoration: underline; }
+
+  .publish-why__mark {
+    margin-left: 0.15rem;
+    vertical-align: super;
+    font-size: 0.65rem;
   }
 
   /* Muted, like the reader's owner line: context for the state, not the state. */
