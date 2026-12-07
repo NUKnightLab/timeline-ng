@@ -230,7 +230,8 @@
   const chromeHeld = $derived(readerMode || roleUnknown);
 
   /**
-   * The owner's handle for the reader's line, since `collabOwner` is a DID.
+   * The owner's handle for the reader's line and for a collaborator's
+   * "only X can publish", since `collabOwner` is a DID.
    *
    * Resolved here rather than taken from the draft entry: a reader who joined
    * from an invitation has no entry yet the first time this renders, and a
@@ -733,6 +734,33 @@
             title={canPublish ? 'Publish to your account' : 'Sign in to publish'}>
             {atUri ? 'Publish changes' : 'Publish'}
           </button>
+        {:else}
+          <!--
+            [P16], the half of Stage 5 that was missing. A collaborator who
+            cannot publish used to get "Published ✓" when the document was
+            clean and *nothing at all* when it was not — so the one person
+            whose work might be sitting unpublished was the one person with no
+            way to tell. Hiding the button was right; hiding the state was not.
+
+            A state, not a count, per [P16]: how far ahead the draft is changes
+            with every keystroke and would say nothing a collaborator can act
+            on. Whether it is ahead at all is the whole question.
+
+            This is honest without a round trip. `publishedSnapshot` lives in
+            the document's own meta map, so the owner's `markClean` replicates
+            through the room like any other edit, and `clean` is already
+            computed against it here.
+
+            Not shown to a read-only collaborator: they are in the branch above,
+            where the screen is the player and nothing they could do depends on
+            the answer.
+          -->
+          <span class="publish-status publish-status--pending">
+            {atUri ? 'Unpublished changes' : 'Not published yet'}
+          </span>
+          {#if ownerHandle}
+            <span class="publish-owner">Only {ownerHandle} can publish</span>
+          {/if}
         {/if}
       {/if}
       {/if}
@@ -1384,6 +1412,23 @@
     white-space: normal;
     max-width: 32ch;
     line-height: 1.25;
+  }
+
+  /*
+   * A collaborator's unpublished work. Amber like a refusal, because it is the
+   * same news — something is not public yet — but `nowrap`, since this one is
+   * a state rather than a reason and has nothing to explain.
+   */
+  .publish-status--pending {
+    color: #b45309;
+    white-space: nowrap;
+  }
+
+  /* Muted, like the reader's owner line: context for the state, not the state. */
+  .publish-owner {
+    font-size: 0.78rem;
+    color: #b9bdc1;
+    white-space: nowrap;
   }
 
   .sync-note {
