@@ -413,3 +413,107 @@ Findings from using it — defects, causes, open questions — are in
 [collaboration-findings.md](collaboration-findings.md). They were here, and grew long enough to
 bury everything else. What is left before a pilot is in the opening of
 [phase2-plan.md](phase2-plan.md).
+
+---
+## 3. Atmosphere integrations (raised 2026-12-06, not yet evaluated)
+
+Three ideas for connecting timeline-ng to other things in the ATmosphere. All three are
+candidates; each has at least one decision that has to be made before estimating it.
+
+### Publish a timeline as a webtile — Medium-High value, Medium complexity, **gated on media**
+
+A [webtile](https://webtil.es/llms.txt) is a self-contained web app packaged as an atproto
+record (`ing.dasl.masl`) and rendered by a host in a sandboxed frame. The appeal is obvious:
+a timeline that renders inside a post, a chat, or an agent's answer, with no iframe to our
+servers and no embed script.
+
+The hard constraint is that a tile **cannot make any network request outside its own
+bundled files** — the host enforces `connect-src 'self'` and a connection allowlist, so no
+`fetch`, no CDN, no remote fonts, no remote images, no cross-origin frames. Everything ships
+inside the tile, or arrives from the host over the tiles data protocol.
+
+What that means for us:
+
+- **Timeline JSON** is easy — bundle it as a resource and read it with `fetch('/data.json')`,
+  which is allowed for the tile's own files.
+- **The player bundle** is easy — we have no CDN dependencies, and the built-in font stack is
+  system fonts. This is close to the deferred IIFE bundle below; a tile build may be the
+  reason that one stops being speculative.
+- **Media is the problem, and it decides the feature.** A tile cannot load a remote image, and
+  it cannot frame YouTube, Vimeo, or anything else cross-origin. So a timeline whose media is
+  third-party embeds — which is most of them, and the whole TL3 tradition — cannot be a tile
+  at all. Only timelines that are text-only, or whose images we can bundle, can ship this way.
+- **Sizing**: tiles declare a `sizing` request but are told not to assume their size, and a host
+  may render as small as 48×48. This lands squarely on the open "player needs to degrade
+  gracefully across sizes" work — that would have to come first.
+
+**Decide first:** is "a timeline with no third-party media" a thing we want to offer, and do we
+say so by refusing to build the tile when the timeline has embeds, or by building it with the
+embeds degraded to a link-out card? Until that is answered the feature has no shape. Everything
+else here is ordinary work.
+
+### Import dates and events from other apps — High value, Medium complexity
+
+Raised as "import from [sifa.id](https://sifa.id/llms.txt)", and looking into it turned up a
+better framing, so both are recorded here.
+
+**The general case is `community.lexicon.calendar.event`** — a shared community lexicon that
+several ATmosphere apps already write. It maps onto a slide almost field for field:
+`name` → headline, `description` → text, `startsAt`/`endsAt` → the event's dates (and we
+already support durations), `media` → media, with `alt` text and an aspect ratio we would
+otherwise have to guess at, and `uris` → links. Building the import against this lexicon means
+it works with every app that writes it, not with one service. Note the dates are full
+`datetime` — timed, not partial — so a day-granularity timeline would be discarding precision,
+or showing clock times nobody meant.
+
+**Sifa is the specific case**, and it is a different shape than the name suggests: Sifa is a
+professional-profile network (`id.sifa.*` records on the member's own PDS), so what it holds is
+a career history. Importing it means "a timeline of my professional life" — positions,
+education, projects, publications, certifications. The fields line up well:
+
+| Sifa | Timeline slide |
+|---|---|
+| `positionView.startedAt` / `endedAt` | start / end date — **partial dates** (`YYYY`, `YYYY-MM`, `YYYY-MM-DD`), which suits us better than the calendar lexicon's datetimes |
+| `positionView.title` | headline |
+| `positionView.company` / `educationView.institution` | a natural **group**, which ties this to the group-theming item above |
+| `description` | text |
+| `publicationView.image` | media |
+
+Caveats: the data is the member's own and the lexicon schemas are MIT, but member content
+carries no reuse licence beyond being public on the protocol, Sifa is in alpha and says records
+may change, and Sifa honours a per-profile `noindex` we should honour too. Also worth noting
+Sifa's own `projectEventView` links out to `community.lexicon.calendar.event` records — so the
+two paths here converge.
+
+**Decide first:** which of these is the actual feature. "Import a calendar feed" and "generate a
+CV timeline from your Sifa profile" are different products that happen to share a code path.
+Doing the calendar lexicon first is the cheaper bet and the one that doesn't depend on a single
+alpha service.
+
+### Contact collaborators via Germ DM — Low-Medium value, Small complexity, **narrower than it sounds**
+
+Raised to solve a real gap: when you add a collaborator to a timeline, nothing tells them. They
+find out because you send them the link some other way.
+
+Germ DM is an E2EE messenger (MLS-based) with an atproto integration described in
+[this post](https://mark-germ.leaflet.pub/3mem22lhe222t) (Mark X, 2026-02-11). The integration
+is a single record in the user's own repo, `com.germnetwork.declaration`, holding a messaging
+public key and an optional `messageMe` block with `showButtonTo` (`none` / `usersIFollow` /
+`everyone`) and a `messageMeUrl`. An app that wants to offer contact reads the record and, if
+the policy allows, renders a button pointing at `messageMeUrl` with a
+`#[profile DID]+[viewer DID]` fragment appended.
+
+**It is not a notification API.** There is no documented way to send a message programmatically,
+no message record type, no bot endpoint. So the honest scope is: when the owner invites a
+collaborator by handle, look up that handle's declaration, and if they have one that admits us,
+show a "message them on Germ" button next to the invite link — a shortcut for the owner to hand
+the link over themselves, not an automatic notification.
+
+That is a genuinely small piece of work, and it leaves the Stage 5 gap mostly where it is. It
+also only helps for collaborators who already use Germ, which today is approximately nobody.
+
+**Decide first:** whether this is worth doing before we have any answer for notifying
+collaborators who *aren't* on Germ. A general answer — even just "copy invite link" with better
+wording — may make this redundant. Also unresolved upstream: the post describes the button but
+not whether the recipient has consented to being contacted, and it treats invitation-signature
+validation as future work.
