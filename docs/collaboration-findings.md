@@ -581,13 +581,21 @@ The dashboard values mirror the Worker's own: origin
 response "never reaches your origin" — worth knowing before someone changes one
 and not the other.
 
-Still open: the DID document is behind the gate like everything else, and a
-`did:web` resolver never has a session. A second Access application scoped to
-`drafts.knilab.com/.well-known/` with a Bypass policy would fix it, since the
-more specific path wins. [P26] says the document is not load-bearing in Phase
-2, so this is tidiness rather than a blocker — but a published `did:web` that
-answers with an SSO redirect is exactly the bad look that paragraph wanted to
-avoid.
+**Decided (2026-12-07): `/.well-known/` is public.** The DID document was
+behind the gate like everything else, and a `did:web` resolver never has a
+session — so a third Access application, scoped to
+`drafts.knilab.com/.well-known/`, carries a Bypass policy. The more specific
+path wins. [P26] calls the document not load-bearing in Phase 2, so this is
+tidiness rather than a blocker, but a published `did:web` answering with an SSO
+redirect is the exact bad look that paragraph wanted to avoid.
+
+One thing to watch when it is made. Cloudflare's policies page says Bypass
+"will not function" when a Worker intercepts the request, and here the Worker
+*is* the origin on a custom domain — whether that counts is unclear, and the
+honest way to find out is to make it and fetch the document. If Bypass turns
+out not to apply, the documented alternative is to configure that path as a
+self-hosted **public** application, which reaches the same place by a route
+that does not depend on policy evaluation order.
 
 Item 3 of the plan's *Pick up here* — hibernation where eviction is
 Cloudflare's decision — stays blocked until staging is reachable end to end.
