@@ -22,34 +22,64 @@ the media section below; the scripts are gone.
 was written and has been wrong for weeks. The stages below carry the reasoning; this is the short
 answer to "what is left before anyone else can use this".*
 
-**Built and used against the devnet, by two people at once:** Stages 0, 1, 2, 3, 4, 7, 8, 9, 10.
+**Built and used against the devnet, by two people at once:** Stages 0, 1, 2, 3, 4, 5, 7, 8, 9, 10.
 Promotion, invites, access control, durable storage, media in R2, the owner leaving, read-only
 collaborators, and the mirror and role work that came out of testing. The access control and the
 hibernation behaviour have tests that run in workerd against a real Durable Object.
 
-### The four things between here and a pilot
+### What is left between here and a pilot
 
-1. **Stage 5 is half done.** Owner-only publishing works and the owner sees the three states. A
-   collaborator does not: they see "Published ✓" when the document is clean and *nothing at all*
-   when it is not, so there is no way for them to tell whether their work is waiting to be
-   published. [P16] says state rather than a count; the state is the part still missing.
+*Two of the four things this list used to carry were finished on 2026-12-07. Stage 5's
+collaborator-facing half is built — a collaborator who cannot publish now sees "Unpublished
+changes" with a drawer explaining who can, and `clean` replicates through the Yjs meta map with
+tests to prove it. And it is deployed: `timeline-collab-staging` serves `drafts.knilab.com`,
+`scripts/deploy.sh stg` now passes `VITE_COLLAB_URL` and `VITE_COLLAB_DID` into the build, and
+collaboration has been used end to end on staging. [P20]'s re-consent happened without incident.*
 
-2. **It has never been deployed.** As of 2026-12-07 it *can* be: both R2 buckets exist
-   (`knightlab-drafts-media`, `knightlab-drafts-media-stg`), `wrangler.jsonc` has production and
-   staging environments whose bindings both validate under `--dry-run`, the hostnames are custom
-   domains Wrangler creates on deploy, and `deploy` / `deploy:stg` are restored. What is left is
-   running them, and then [P20]'s re-consent: every signed-in author holds a session without the
-   `rpc:` permission and has to re-authorize. This is operational rather than a decision ([A1]),
-   and item 3 cannot be finished without it.
+*Getting there cost three Cloudflare Access applications; the reasoning is in
+[collaboration-findings.md](collaboration-findings.md), and the short version is that Access
+sessions are per-hostname, so a cross-origin `fetch` from the app can never acquire one for the
+API host.*
 
-3. **Hibernation has only been half verified**, and the rest needs (2). The state-reset hazard is
-   tested; that a socket outlives the object holding it is not, because the test helper for it
-   hangs and because nothing has run where eviction is Cloudflare's decision rather than ours. See
-   [collaboration-findings.md](collaboration-findings.md).
+1. **Staging has not been exercised where it differs from a laptop.** It works; what is unproven
+   is everything that only real infrastructure does. The list below is ordered by what could still
+   change the design. One person with two atmosphere DIDs (two browser profiles — the OAuth
+   session is per profile) can run all of it from inside the Access gate; none of it needs an
+   outside collaborator.
 
-4. **The retention policy may need to go past Northwestern before anyone outside sees this** —
+   Only staging can show these:
+
+   - **Idle eviction.** Two windows in a room, idle 20–30 minutes with the tabs open, then type in
+     one. Does the other receive it? This is the half of hibernation that has no test, because the
+     local helper hangs and because miniflare never evicts on Cloudflare's schedule.
+   - **Cold start after eviction.** Close everything, wait ~30 minutes, reopen. Does the document
+     come back from storage intact, with the right collaborator list and roles?
+   - **Token expiry.** Leave a session open past an hour, then edit. [P5] says this reconnects
+     silently by re-minting; no devnet session ever lasted long enough to find out. Watch the edits
+     either side of the seam.
+   - **Network drop.** Wifi off for a minute mid-edit, then back. Do the offline edits merge, or
+     does the room diverge?
+
+   New code, never run outside local dev:
+
+   - **Publish state replication.** Collaborator edits, owner publishes: the collaborator's label
+     should go clean without a reload, and back to "Unpublished changes" on the next edit.
+
+   Passed on devnet, unproven against real R2 and real round trips:
+
+   - **Media.** A collaborator uploads an image and the owner sees it; then a deliberately large
+     one, which is the first thing to meet the Workers request-body limit and real upload latency.
+   - **Removal mid-session.** The owner removes a collaborator who is typing. Should stop cleanly
+     on 4403 rather than retry in silence.
+
+2. **The retention policy may need to go past Northwestern before anyone outside sees this** —
    [A4]. Not a blocker for code, and the longest lead time on the list, so it is the one to start
    early rather than last.
+
+**Not collaboration, but found while deploying:** `workers/og-preview` has only a production route
+(`timeline.knightlab.com/ng/share*`), so share links from the staging build resolve to nothing. And
+everything on `timeline.knilab.com` stays Access-gated, so staging link unfurls will always show a
+login page. Neither touches collaboration; both would matter to a pilot that shares its results.
 
 **Cuttable:** Stage 6, live cursors. Purely additive, and the plan always said it goes first if
 anything runs long.
