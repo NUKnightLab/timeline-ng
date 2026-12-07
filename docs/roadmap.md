@@ -415,42 +415,64 @@ bury everything else. What is left before a pilot is in the opening of
 [phase2-plan.md](phase2-plan.md).
 
 ---
-## 3. Atmosphere integrations (raised 2026-12-06, not yet evaluated)
+## 3. Atmosphere integrations (raised 2026-12-06)
 
 Three ideas for connecting timeline-ng to other things in the ATmosphere. All three are
-candidates; each has at least one decision that has to be made before estimating it.
+candidates, not commitments. The webtile entry has been through a design pass and its two
+blocking decisions are made; the other two each still have a decision to make before they can
+be estimated.
 
-### Publish a timeline as a webtile — Medium-High value, Medium complexity, **gated on media**
+### Publish a timeline as a webtile — Medium-High value, Medium complexity
 
 A [webtile](https://webtil.es/llms.txt) is a self-contained web app packaged as an atproto
 record (`ing.dasl.masl`) and rendered by a host in a sandboxed frame. The appeal is obvious:
-a timeline that renders inside a post, a chat, or an agent's answer, with no iframe to our
-servers and no embed script.
+a timeline that renders inside a post, a chat, or an agent's answer, with no iframe back to
+our servers and no embed script.
 
-The hard constraint is that a tile **cannot make any network request outside its own
-bundled files** — the host enforces `connect-src 'self'` and a connection allowlist, so no
-`fetch`, no CDN, no remote fonts, no remote images, no cross-origin frames. Everything ships
-inside the tile, or arrives from the host over the tiles data protocol.
+The constraint is that a tile **can make no network request at runtime** — the host enforces
+`connect-src 'self'` and a connection allowlist, so no `fetch`, no CDN, no remote fonts, no
+remote images, no cross-origin frames. Everything ships inside the tile, or arrives from the
+host over the tiles data protocol.
 
-What that means for us:
+Crucially, that applies only at *runtime*. A tile **build** may fetch whatever it likes and
+write the result in as a resource. Since `TLMedia` and `TLBackground` already carry a
+`blobRef`, media uploaded through the authoring app is already sitting in the owner's PDS,
+ready to be pulled into the tile. So the line is not text-versus-everything:
 
-- **Timeline JSON** is easy — bundle it as a resource and read it with `fetch('/data.json')`,
-  which is allowed for the tile's own files.
-- **The player bundle** is easy — we have no CDN dependencies, and the built-in font stack is
-  system fonts. This is close to the deferred IIFE bundle below; a tile build may be the
-  reason that one stops being speculative.
-- **Media is the problem, and it decides the feature.** A tile cannot load a remote image, and
-  it cannot frame YouTube, Vimeo, or anything else cross-origin. So a timeline whose media is
-  third-party embeds — which is most of them, and the whole TL3 tradition — cannot be a tile
-  at all. Only timelines that are text-only, or whose images we can bundle, can ship this way.
-- **Sizing**: tiles declare a `sizing` request but are told not to assume their size, and a host
-  may render as small as 48×48. This lands squarely on the open "player needs to degrade
-  gracefully across sizes" work — that would have to come first.
+**Bundles cleanly.** Uploaded images, video, audio and PDF (via `blobRef`); the same kinds
+reached by a direct file URL; backgrounds; the timeline JSON itself, read back with
+`fetch('/data.json')`, which is allowed for the tile's own files; and the player bundle,
+which has no CDN dependencies. Webfonts need bundling too — only the `system` font pairing is
+free, and the others name families a host would normally serve.
 
-**Decide first:** is "a timeline with no third-party media" a thing we want to offer, and do we
-say so by refusing to build the tile when the timeline has embeds, or by building it with the
-embeds degraded to a link-out card? Until that is answered the feature has no shape. Everything
-else here is ordinary work.
+**Cannot survive.** Every social and video embed, for one of two reasons. Cross-origin
+iframes: YouTube, Vimeo, Dailymotion, Wistia, Spotify, Google Docs, Google Maps, TikTok.
+Runtime API calls in `MediaDisplay.svelte`: Bluesky, Twitter, SoundCloud, Wikipedia — and
+Flickr, which is JSONP through an injected `<script src>` and so is blocked twice over.
+
+**Decided (2026-12-06): build it, and degrade rather than refuse.** A timeline with an embed
+still becomes a tile; the embed becomes a link-out card with a build-time-fetched thumbnail.
+Tiles explicitly allow `<a href="https://…">` and `openLink()` from a click, so this is a
+supported pattern rather than a workaround. Refusing any timeline containing an embed would
+put the feature out of reach of most timelines, which is the same as not building it.
+
+**Decided (2026-12-06): bundling third-party media is the author's call, not ours.** Copying
+an external image into the tile republishes it under the author's identity, but hotlinking it
+into a timeline is already their responsibility, so a build-time checkbox is the right shape.
+Worth being clear in the UI about what unchecking means: an external image that is not bundled
+does not degrade, it *disappears*, because the tile cannot load it at all — the slide falls
+back to a link-out card. That argues for defaulting the box to on.
+
+Two things fall out of this. Wikipedia cards can be **snapshotted** at build time rather than
+linked out, since the card is just a title, an extract and a thumbnail — at the cost of
+freezing the text. And the asset-walker this needs — crawl the timeline, fetch every blob,
+rewrite every URL to a local path — is the same machinery the full backup/export-with-blobs
+idea needs, so the expensive part is paid once for two features.
+
+Remaining unknowns, none of them blocking: the target PDS's blob and record size limits, which
+cap how much media a tile can carry; and tile `sizing`, where a host may render as small as
+48×48 and tiles are told not to assume their size — that lands on the open "player needs to
+degrade gracefully across sizes" work, which should come first.
 
 ### Import dates and events from other apps — High value, Medium complexity
 
