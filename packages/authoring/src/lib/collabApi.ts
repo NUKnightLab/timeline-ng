@@ -63,12 +63,20 @@ function httpBase(): string {
  * runtime logs an uncaught TypeError for the unread body every time. The
  * `Authorization` header preflights these either way, so dropping
  * `Content-Type` with the body changes nothing about the round trip.
+ *
+ * `credentials: 'include'` is not about this service, which authenticates
+ * with the token and reads no cookie. It is about whatever stands in front of
+ * it: staging is behind Cloudflare Access, whose session cookie a browser
+ * withholds from a cross-origin request unless asked for it explicitly. The
+ * socket needs no equivalent — a WebSocket handshake carries cookies anyway,
+ * which is the second time that exemption has decided something here.
  */
 async function authorized(path: string, body?: unknown): Promise<Response> {
   const token = await mintServiceAuth(COLLAB_DID!, SERVICE_LXM);
   const sent = body === undefined ? {} : { body: JSON.stringify(body) };
   return fetch(`${httpBase()}${path}`, {
     method: 'POST',
+    credentials: 'include',
     headers: {
       Authorization: `Bearer ${token}`,
       ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
@@ -105,6 +113,7 @@ export async function storeMedia(collabId: string, file: Blob): Promise<StoredMe
   const token = await mintServiceAuth(COLLAB_DID!, SERVICE_LXM);
   const response = await fetch(`${httpBase()}/draft/${collabId}/media`, {
     method: 'POST',
+    credentials: 'include',
     headers: { 'Content-Type': file.type || 'application/octet-stream', Authorization: `Bearer ${token}` },
     body: file,
   });
@@ -116,6 +125,7 @@ export async function storeMedia(collabId: string, file: Blob): Promise<StoredMe
 export async function fetchMedia(collabId: string, cid: string): Promise<Blob | null> {
   const token = await mintServiceAuth(COLLAB_DID!, SERVICE_LXM);
   const response = await fetch(`${httpBase()}/draft/${collabId}/media/${cid}`, {
+    credentials: 'include',
     headers: { Authorization: `Bearer ${token}` },
   });
   if (response.status === 404) return null;

@@ -62,6 +62,14 @@ function corsHeaders(request: Request, env: Env): Record<string, string> {
     'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Headers': 'Authorization, Content-Type',
     'Access-Control-Allow-Methods': 'GET, PUT, POST, OPTIONS',
+    // Not because this service uses cookies — it does not, authentication is
+    // the Bearer token. It is because staging sits behind Cloudflare Access,
+    // which does, and the browser only sends that session cookie on a
+    // cross-origin request made with `credentials: 'include'` — which it in
+    // turn only accepts against a response carrying this header and a named
+    // origin. The echo above is that named origin: `*` is forbidden with
+    // credentials, and is why the allowlist was already the right shape.
+    'Access-Control-Allow-Credentials': 'true',
     'Access-Control-Max-Age': '600',
     Vary: 'Origin',
   };

@@ -19,5 +19,6 @@ declare namespace Cloudflare {
     DRAFT: DurableObjectNamespace;
     SERVICE_DID: string;
     SERVICE_LXM: string;
+    ALLOWED_ORIGINS: string;
   }
 }
