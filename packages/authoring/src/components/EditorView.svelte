@@ -971,10 +971,8 @@
   {#if showWhy && ownerHandle}
     <div class="share-panel" id="publish-why-note">
       <p class="why-note">
-        <strong>Only {ownerHandle} can publish this timeline.</strong>
-        Your changes are saved in the shared draft and everyone editing can see
-        them — they reach the public version the next time {ownerHandle}
-        publishes.
+        <strong class="why-note__lede">Only {ownerHandle} can publish this timeline.</strong>
+        Your changes are saved in the shared draft and everyone editing can see them.
       </p>
     </div>
   {/if}
@@ -1503,7 +1501,12 @@
     line-height: 1.45;
     max-width: 62ch;
   }
-  .why-note strong { color: #fff; font-weight: 600; }
+  /* Its own line: the answer first, then what it means for your work. */
+  .why-note__lede {
+    display: block;
+    color: #fff;
+    font-weight: 600;
+  }
 
   .sync-note {
     display: flex;
