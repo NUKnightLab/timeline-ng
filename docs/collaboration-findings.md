@@ -485,3 +485,44 @@ updates. Nothing here has run on Cloudflare's own infrastructure either,
 where eviction is their decision and the pauses are real ones; that still
 waits on there being an environment to deploy to, which is the same thing
 blocking `pnpm --filter @timeline-ng/collab deploy`.
+
+## Staging is behind Cloudflare Access (2026-12-07)
+
+The first deploy of `workers/collab` went out to staging and worked — Wrangler
+created `timeline-collab-staging`, attached `drafts.knilab.com` as a custom
+domain, and the DNS and certificate came up within seconds. Nothing in the
+Worker is wrong.
+
+It is just unreachable. Every request to `https://drafts.knilab.com/` returns a
+302 to `knightlab.cloudflareaccess.com`. `timeline.knilab.com` does the same, and
+`timeline.knightlab.com` does not, so this is not about our Worker: **the
+`knilab.com` zone is gated behind Cloudflare Access**, sensibly, because it is
+the staging environment. `drafts.knilab.com` inherited that the moment it
+existed.
+
+Three things follow, and the plan accounts for none of them.
+
+**Production should be unaffected.** `timeline.knightlab.com` answers 200 with no
+redirect, so `drafts.knightlab.com` ought to come up public. Worth confirming on
+the first production deploy rather than assuming, since one host answering
+publicly does not prove the absence of a policy that could name another.
+
+**A bypass is not a convenience here, it is the only way the protocol works.**
+Two of the three things this service does are incompatible with a login gate in
+front of it. `did:web:drafts.knilab.com` resolves by anonymous fetch of
+`/.well-known/did.json`, and an SSO redirect is not a DID document. And a
+browser opening a WebSocket cannot carry an Access session into the handshake,
+so every room connection fails before the Worker sees it. Bypassing only
+`/.well-known/*` fixes the first and leaves the second, which is to say it fixes
+nothing worth having.
+
+**Access would not be adding anything.** Every route except the DID document
+already requires an atproto service-auth token, verified against the issuer's
+own key with `aud`, `lxm` and `exp` checked here ([P4], [P27]). The gate in front
+would be a second, weaker authentication that knows nothing about rooms or
+roles — and it would strip the `Authorization` header this one travels in.
+
+So: a Bypass policy for `drafts.knilab.com`, for everyone. Joe's to add, in
+Zero Trust rather than in DNS. Until then staging is deployed and untestable,
+and item 3 of the plan's *Pick up here* — hibernation where eviction is
+Cloudflare's decision — stays blocked on it.
