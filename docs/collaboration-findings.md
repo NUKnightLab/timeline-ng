@@ -237,11 +237,14 @@ untouched: the fix is for the player not to rebuild when the slide it is
 showing has not changed.
 
 **A reader sees the editor for a frame on a cold start.** Found 2026-12-02,
-still open. `readerMode` is `!!collabId && collabCanWrite === false`, and
-`collabCanWrite` is `null` until the membership reply lands — so "we do not
-know yet" currently renders as the full editor. It needs to render neither
-until the room has answered. Only on a fresh load; a role change while the
-editor is open switches cleanly.
+fixed 2026-12-05 in `6e8feec`. `readerMode` was `!!collabId && collabCanWrite
+=== false`, and `collabCanWrite` is `null` until the membership reply lands —
+so "we do not know yet" rendered as the full editor. Two places were drawing
+before the answer arrived: the editor pane and slide list were gated on
+`!readerMode` rather than on `chromeHeld`, and a URL carrying a room started
+on `home`, so somebody following an invitation saw "Make a timeline" first.
+There is now an `opening` view that draws nothing. Verified by hand from
+three entry points, signed-in and cold.
 
 **Deleting a slide reaches collaborators before the undo window closes.**
 Raised 2026-12-02, not a defect so much as an unanswered question. The delete
