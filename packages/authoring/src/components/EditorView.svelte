@@ -351,12 +351,13 @@
   // took focus has not moved it, but the key still has to leave the reader
   // somewhere deliberate, and the control they pressed is where they were.
   $effect(() => {
-    if (!showShare && !showCollab) return;
+    if (!showShare && !showCollab && !showWhy) return;
     const handler = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      const opener = showCollab ? collabButtonEl : shareButtonEl;
+      const opener = showCollab ? collabButtonEl : showWhy ? whyButtonEl : shareButtonEl;
       showShare = false;
       showCollab = false;
+      showWhy = false;
       opener?.focus();
     };
     window.addEventListener('keydown', handler);
@@ -369,6 +370,13 @@
   let warnBack = $state(false);
   /** Whether the collaborator has asked who may publish. See the subnav. */
   let showWhy = $state(false);
+  let whyButtonEl = $state<HTMLButtonElement | null>(null);
+  /*
+   * The drawer would otherwise outlive the button that opened it: publish, or
+   * be promoted, while it is open and the state goes away, leaving an
+   * explanation of a situation that has ended.
+   */
+  $effect(() => { if (pdsClean || canPublish) showWhy = false; });
   let copiedEmbed = $state<'uri' | 'iframe' | 'aturi' | null>(null);
   let editingTitle = $state(false);
   let titleInputEl = $state<HTMLInputElement | null>(null);
@@ -759,24 +767,23 @@
           -->
           {#if ownerHandle}
             <!--
-              Who can publish is the answer to a question the state raises, not
-              part of the state, and spelling it out every time cost more subnav
-              width than it was worth. It is a footnote now: `title` for a
-              pointer, the mark and the click for everyone else, since a native
-              tooltip reaches neither touch nor the keyboard on its own.
+              Spelling out who may publish beside the state cost more subnav
+              width than it was worth, and it is the answer to a question the
+              state raises rather than part of the state. So it is a drawer,
+              and deliberately the same drawer Share and Collaborate use: a
+              third idiom for one sentence would be the inconsistency, not the
+              economy. `title` carries it for a pointer as well.
             -->
             <button
-              class="publish-status publish-status--pending publish-why"
+              class="btn-why"
+              bind:this={whyButtonEl}
+              onclick={() => { showPreview = false; showShare = false; showCollab = false; showWhy = !showWhy; }}
               aria-expanded={showWhy}
               aria-controls="publish-why-note"
               title={`Only ${ownerHandle} can publish`}
-              onclick={() => { showWhy = !showWhy; }}
-            >{atUri ? 'Unpublished changes' : 'Not published yet'}<span class="publish-why__mark" aria-hidden="true">†</span></button>
-            {#if showWhy}
-              <span class="publish-owner" id="publish-why-note">Only {ownerHandle} can publish</span>
-            {/if}
+            >{atUri ? 'Unpublished changes' : 'Not published yet'}<span class="btn-share__arrow" aria-hidden="true"> ▾</span></button>
           {:else}
-            <!-- No handle resolved yet: a state with no footnote to offer. -->
+            <!-- No handle resolved yet: a state, with nothing to open onto. -->
             <span class="publish-status publish-status--pending">
               {atUri ? 'Unpublished changes' : 'Not published yet'}
             </span>
@@ -792,7 +799,7 @@
       {#if collabEnabled && !collabRefused && !chromeHeld}
       <button class="button button-complement btn-collab"
         bind:this={collabButtonEl}
-        onclick={() => { showPreview = false; showShare = false; showCollab = !showCollab; }}
+        onclick={() => { showPreview = false; showShare = false; showWhy = false; showCollab = !showCollab; }}
         aria-pressed={showCollab}>
         Collaborate<span class="btn-share__arrow" aria-hidden="true"> ▾</span>
       </button>
@@ -800,7 +807,7 @@
       {#if !chromeHeld}
       <button class="button button-complement btn-share"
         bind:this={shareButtonEl}
-        onclick={() => { showPreview = false; showCollab = false; showShare = !showShare; }}
+        onclick={() => { showPreview = false; showCollab = false; showWhy = false; showShare = !showShare; }}
         aria-pressed={showShare}
         disabled={entries.length === 0 && !titleEvent}>
         Share<span class="btn-share__arrow" aria-hidden="true"> ▾</span>
@@ -958,6 +965,17 @@
         onpromoted={(id, owner) => { onpromoted?.(id, owner); }}
         oncollaborators={(next) => { oncollaborators?.(next); }}
       />
+    </div>
+  {/if}
+
+  {#if showWhy && ownerHandle}
+    <div class="share-panel" id="publish-why-note">
+      <p class="why-note">
+        <strong>Only {ownerHandle} can publish this timeline.</strong>
+        Your changes are saved in the shared draft and everyone editing can see
+        them — they reach the public version the next time {ownerHandle}
+        publishes.
+      </p>
     </div>
   {/if}
 
@@ -1445,34 +1463,43 @@
   }
 
   /*
-   * The state as a footnote trigger. `.subnav button` already strips
-   * Orangeline's margin, text-transform and weight; the rest of a button's
-   * chrome goes here so it reads as the text it replaced, with only the mark
-   * and the cursor saying there is more.
+   * Shaped like the buttons either side of it. The first attempt stripped the
+   * chrome so it still read as the status text it replaced, which left one
+   * bare run of text in a row of bordered controls — it looked like something
+   * had failed to render. Amber is all it keeps of being a status line.
+   *
+   * `.subnav button` already drops Orangeline's margin, text-transform and
+   * weight; `text-shadow` is the one it does not.
    */
-  .publish-why {
-    background: none;
-    border: 0;
-    padding: 0;
+  .btn-why {
+    background: transparent;
+    border: 1px solid #d6a461;
+    color: #b45309;
+    padding: 0.2rem 0.6rem;
+    font-size: 0.8rem;
     font-family: inherit;
-    font-size: 0.78rem;
-    text-shadow: none;
     cursor: pointer;
-  }
-  .publish-why:hover { text-decoration: underline; }
-
-  .publish-why__mark {
-    margin-left: 0.15rem;
-    vertical-align: super;
-    font-size: 0.65rem;
-  }
-
-  /* Muted, like the reader's owner line: context for the state, not the state. */
-  .publish-owner {
-    font-size: 0.78rem;
-    color: #b9bdc1;
+    border-radius: 2px;
     white-space: nowrap;
+    text-shadow: none;
   }
+  .btn-why:hover { border-color: #b45309; background: #fdf3e3; }
+  .btn-why[aria-expanded="true"] { background: #fdf3e3; }
+
+  /*
+   * One line in the sheet Share and Collaborate open into, so it inherits the
+   * dark panel rather than introducing a pale one. Capped: a full-width line
+   * of 0.85rem text across a desktop subnav is a long way for an eye to go
+   * back on, and there are only two sentences.
+   */
+  .why-note {
+    margin: 0;
+    color: #d8dcdf;
+    font-size: 0.85rem;
+    line-height: 1.45;
+    max-width: 62ch;
+  }
+  .why-note strong { color: #fff; font-weight: 600; }
 
   .sync-note {
     display: flex;
