@@ -776,3 +776,32 @@ progress needs the upload swapped off `fetch` onto something that reports it.
 `handleForDid`'s best-effort avatar lookup failing as designed, and it is already caught.
 It does mean the console is noisiest exactly when a collaborator is least like a Bluesky
 user, which is the opposite of helpful.
+
+---
+
+## `navigator.onLine` is not a network test (2026-12-08)
+
+The split made this morning used `onLine` to decide whether a failed token mint meant
+"no network" or "dead session". Staging disproved it within the hour: wifi off, and the
+editor still said *your sign-in needs renewing*.
+
+`onLine` is false only when the browser believes it has no connectivity at all. Another
+interface, a VPN tunnel that is up but going nowhere, a captive portal — any of them
+leave it true while nothing reaches the network. Reading it as "online, therefore the
+PDS refused us" turns every one of those into a demand that the person re-authenticate.
+
+The repair is to require positive evidence for the alarming state. `XRPCError.status`
+carries the HTTP code for anything that got a response and `ResponseType.Unknown` (1)
+for a fetch that threw, so:
+
+- 401, 403, or a scope complaint -> `signed-out`, which offers the sign-in
+- anything else, including a thrown fetch -> `unreachable`, which offers nothing and
+  says only that the server cannot be reached
+
+`onLine` stays as one trigger of `unreachable`, since false is reliable; it is no longer
+the test. **The general rule: infer the reassuring state from weak evidence and the
+alarming one only from strong.** The cost of the two mistakes is not symmetric.
+
+Worth noting the first version of this state was written *to fix* the same class of
+error — an `expired` message that blamed the sign-in for every mint failure. The split
+narrowed it and kept the shape of the mistake. It took a real network drop to find that.

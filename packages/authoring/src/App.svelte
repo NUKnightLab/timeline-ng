@@ -101,7 +101,7 @@
    * ignored, or an attach that succeeds would wipe the state a moment after
    * it was asked for.
    */
-  const DEV_STATES = ['reconnecting', 'stalled', 'offline', 'signed-out'] as const;
+  const DEV_STATES = ['reconnecting', 'stalled', 'unreachable', 'signed-out'] as const;
 
   /** Whether `?collabState` was asked for at all, and what it pinned. */
   function askedCollabState(): CollabConnection | null | undefined {

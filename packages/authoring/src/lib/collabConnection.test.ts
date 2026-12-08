@@ -112,24 +112,34 @@ describe('connection reporting', () => {
 
   it('says signed-out when re-minting is what is failing', async () => {
     const { seen, provider } = await session();
-    mint = () => Promise.reject(new Error('session is gone'));
+    // 401 from the PDS: it heard us and said no. That is the one case with a
+    // remedy the reader can act on.
+    mint = () => Promise.reject(Object.assign(new Error('Unauthorized'), { status: 401 }));
     provider.emit('disconnected');
     await vi.advanceTimersByTimeAsync(8_000);
-    // Not "reconnecting": this one will never fix itself, because every
-    // attempt presents a token the server has already refused.
     expect(seen).toEqual(['signed-out']);
   });
 
   it('blames the network, not the sign-in, when the browser says offline', async () => {
     const { seen, provider } = await session();
-    // The same failure as above — minting cannot reach a PDS with no network —
-    // and the whole point of the split is that it must not read as a dead
-    // session, which is what sends somebody off to re-authenticate for nothing.
     mint = () => Promise.reject(new Error('NetworkError'));
     offline(true);
     provider.emit('disconnected');
     await vi.advanceTimersByTimeAsync(45_000);
-    expect(seen).toEqual(['offline']);
+    expect(seen).toEqual(['unreachable']);
+  });
+
+  it('blames the network even while the browser insists it is online', async () => {
+    const { seen, provider } = await session();
+    // Staging found this within the hour: wifi off, `onLine` still true —
+    // another interface, a VPN, anything the browser cannot see — and the old
+    // code called a thrown fetch a dead sign-in. A refusal has to be said out
+    // loud by the PDS, not inferred from the absence of one.
+    mint = () => Promise.reject(Object.assign(new Error('fetch failed'), { status: 1 }));
+    offline(false);
+    provider.emit('disconnected');
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(seen).toEqual(['unreachable']);
   });
 
   it('comes back from an expired token and stays away from a removal', async () => {
@@ -140,7 +150,7 @@ describe('connection reporting', () => {
     expect(provider.shouldReconnect?.({ code: 4403 })).toBe(false);
   });
 
-  it('calls a gap that went offline midway offline, not stalled', async () => {
+  it('calls a gap that went offline midway unreachable, not stalled', async () => {
     const { seen, provider } = await session();
     provider.emit('disconnected');
     await vi.advanceTimersByTimeAsync(8_000);
@@ -149,7 +159,7 @@ describe('connection reporting', () => {
     // a flaky connection finally dropping.
     offline(true);
     await vi.advanceTimersByTimeAsync(37_000);
-    expect(seen).toEqual(['reconnecting', 'offline']);
+    expect(seen).toEqual(['reconnecting', 'unreachable']);
   });
 
   it('tries again by itself once the network is back', async () => {
@@ -158,7 +168,7 @@ describe('connection reporting', () => {
     offline(true);
     provider.emit('disconnected');
     await vi.advanceTimersByTimeAsync(8_000);
-    expect(seen).toEqual(['offline']);
+    expect(seen).toEqual(['unreachable']);
 
     offline(false);
     mint = () => Promise.resolve('fresh');
@@ -166,7 +176,7 @@ describe('connection reporting', () => {
     await vi.advanceTimersByTimeAsync(0);
     // Reported before the attempt rather than after it: y-websocket emits one
     // `disconnected` per outage, so nothing else here would ever revisit it.
-    expect(seen).toEqual(['offline', 'reconnecting']);
+    expect(seen).toEqual(['unreachable', 'reconnecting']);
     expect(provider.connected).toBeGreaterThan(0);
   });
 

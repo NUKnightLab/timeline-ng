@@ -46,21 +46,27 @@ const SERVICE_LXM = 'com.knightlab.drafts.connect';
  * and "do something".
  *
  * The last two are both "re-minting threw", split by the only question whose
- * answer changes what the reader should do. Offline, the repair is to get a
- * network back and nothing on screen is worth acting on. Online, the token
- * call reached a PDS that would not issue one, and the likeliest reason is a
- * session that has run out — which the person fixes by signing in again, not
- * by waiting or retrying.
+ * answer changes what the reader should do: did the PDS *refuse*, or did we
+ * never reach it? Unreachable, the repair is to wait, and nothing on screen
+ * is worth acting on. Refused, the likeliest reason is a session that has run
+ * out, which the person fixes by signing in again.
  *
- * The split exists because the single state it replaces told everyone their
- * sign-in needed renewing, including the far more common case of a laptop
- * with its wifi off.
+ * **The evidence has to be positive.** A first attempt read `navigator.onLine`
+ * and called everything else a dead sign-in, which is backwards: `onLine` is
+ * true whenever any interface exists, so a dropped wifi with a VPN or ethernet
+ * still up — and anything else the browser cannot see — came out as "your
+ * sign-in needs renewing". That was wrong on staging within the hour.
+ *
+ * So `signed-out` now needs the PDS to have said so: a 401, a 403, or a scope
+ * complaint. Everything else, a thrown fetch included, is `unreachable`. The
+ * asymmetry is deliberate — the alarming message is the one that costs
+ * something when it is wrong.
  */
 export type CollabConnection =
   | 'connected'
   | 'reconnecting'
   | 'stalled'
-  | 'offline'
+  | 'unreachable'
   | 'signed-out';
 
 /**
@@ -273,18 +279,18 @@ export async function attachCollab(
    * and a reconnect that is refused is a better outcome than one that never
    * happens because minting threw.
    */
-  // Starts true because we got here holding a token the server accepted; only
-  // a mint that actually fails makes it false. Otherwise a slow PDS would read
-  // as an expired sign-in.
-  let minting = true;
+  // Starts `ok` because we got here holding a token the server accepted, and a
+  // mint still in flight must keep reading that way: otherwise a slow PDS comes
+  // out as a dead session.
+  let minted: 'ok' | 'unreachable' | 'rejected' = 'ok';
   const refresh = (): Promise<void> =>
     mintServiceAuth(COLLAB_DID, SERVICE_LXM)
       .then((fresh) => {
         provider.protocols = [AUTH_PROTOCOL, fresh];
-        minting = true;
+        minted = 'ok';
       })
-      .catch(() => {
-        minting = false;
+      .catch((cause: unknown) => {
+        minted = refused(cause) ? 'rejected' : 'unreachable';
       });
 
   /**
@@ -309,13 +315,25 @@ export async function attachCollab(
   };
 
   /**
-   * The browser's own answer, trusted only when it says no.
+   * The browser's own answer, which is worth something only when it says no.
    *
-   * `onLine` false means the OS has no network and the mint never had a
-   * chance; true means only that an interface exists, which is why it is read
-   * as a way to *withdraw* the alarming message rather than to raise it.
+   * Kept as one of the triggers rather than the test: false is reliable, true
+   * says nothing, and the error from the mint is the better witness either way.
    */
   const offline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
+
+  /**
+   * Did the PDS refuse us, as opposed to never hearing from us?
+   *
+   * `XRPCError.status` is the HTTP code for anything that got a response and
+   * `ResponseType.Unknown` (1) for a fetch that threw, which is what being
+   * offline looks like from here. Only a refusal names a remedy.
+   */
+  const refused = (cause: unknown): boolean => {
+    if (isMissingScope(cause)) return true;
+    const status = (cause as { status?: unknown } | null)?.status;
+    return status === 401 || status === 403;
+  };
 
   const quiet = () => {
     clearTimeout(graceTimer);
@@ -338,15 +356,15 @@ export async function attachCollab(
       // `minting` is read here rather than in the catch so a failure that the
       // old token survives never flashes an alarm: by now the reconnection has
       // had its eight seconds to succeed and has not.
-      if (offline()) return report('offline');
-      report(minting ? 'reconnecting' : 'signed-out');
+      if (offline() || minted === 'unreachable') return report('unreachable');
+      report(minted === 'rejected' ? 'signed-out' : 'reconnecting');
     }, GRACE_MS);
     stallTimer = setTimeout(() => {
       if (reported !== 'reconnecting') return;
       // Re-read rather than trusted from eight seconds ago: a connection that
       // was merely slow then and is offline now would otherwise be told to
       // try again, which is the one thing a machine with no network cannot do.
-      report(offline() ? 'offline' : 'stalled');
+      report(offline() || minted === 'unreachable' ? 'unreachable' : 'stalled');
     }, STALL_MS);
   });
 
@@ -377,7 +395,7 @@ export async function attachCollab(
    * and the backoff grown, can be a while after the network is back.
    */
   const woken = () => {
-    if (reported !== 'offline') return;
+    if (reported !== 'unreachable') return;
     report('reconnecting');
     void refresh().then(() => provider.connect());
   };

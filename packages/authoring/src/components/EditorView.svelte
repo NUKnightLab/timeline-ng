@@ -873,7 +873,7 @@
       Yjs keeps editing local and merges on reconnection, so there is nothing
       to stop doing.
     -->
-    {@const waiting = collabConnection === 'reconnecting' || collabConnection === 'offline'}
+    {@const waiting = collabConnection === 'reconnecting' || collabConnection === 'unreachable'}
     <div
       class="collab-note"
       class:collab-note--waiting={waiting}
@@ -881,15 +881,17 @@
     >
       {#if collabConnection === 'reconnecting'}
         <span>Reconnecting — your edits are safe here and will catch up.</span>
-      {:else if collabConnection === 'offline'}
+      {:else if collabConnection === 'unreachable'}
         <!--
-          No button: there is nothing here that would fix it, and offering one
-          invites the reader to keep pressing it at a machine with no network.
-          The session reconnects itself when the browser says it can.
+          Says what we know and no more. The token call threw rather than being
+          refused, which covers a dropped network, a PDS that is down, and a
+          VPN that is up but going nowhere — naming any one of them would be a
+          guess, and the reader's move is the same for all three. No button:
+          nothing here would fix it, and the session retries by itself.
         -->
         <span>
-          You are offline — your edits are safe here and will catch up when you
-          are back.
+          Can't reach the server right now — your edits are safe here and will
+          catch up when it is back.
         </span>
       {:else if collabConnection === 'signed-out'}
         <!--

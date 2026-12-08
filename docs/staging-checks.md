@@ -9,19 +9,23 @@ Room A started ~14:23. Eviction check due ~14:58, token boundary ~15:18.
 
 ## Room B — the quick ones
 
-- [ ] **4. Publish state replication.** Collaborator edits, owner publishes. The
+- [x] **4. Publish state replication.** Collaborator edits, owner publishes. The
       collaborator's label should go clean with no reload, and back to "Unpublished
       changes" on their next edit. New code, never run outside local dev.
 - [x] **5a. Media, small.** Collaborator uploads an image, owner sees it.
       *Passed 2026-12-08 with a 4.7 MB image. Slow, and the UI gave no useful sign of
       it — written up in the findings doc.*
-- [ ] **5b. Media, large.** *2026-12-08: a 10.8 MB image uploaded with no error and
-      no warning, slowly. Not ticked until the owner confirms it rendered.*
+- [x] **5b. Media, large.** *2026-12-08: a 10.8 MB image uploaded with no error and
+      no warning, slowly — a 10.8 MB mp3. The owner sees it and can play it, so the
+      bytes make the whole round trip. The slowness is the finding, not the size.*
       *The premise was wrong: the inbound body limit is set by the zone's Cloudflare
       plan, not the Workers plan, and is 100 MB on Free and Pro — so 10.8 MB was never
       near it. Over the limit is a 413. Reaching it needs ~100 MB, and with no size
       guard and no progress that would be a very long wait ending in a silent failure.*
-- [ ] **6. Network drop.** Wifi off mid-edit for a minute, then back. Expect the grey
+- [ ] **6. Network drop.** *2026-12-08: FAILED. Wifi off gave "your sign-in needs
+      renewing" — `navigator.onLine` was still true, so the alarming branch won.
+      Rewritten to need a 401/403 from the PDS before it says that; everything else,
+      a thrown fetch included, is now `unreachable`. Re-run after the next deploy.* Wifi off mid-edit for a minute, then back. Expect the grey
       "You are offline" note with no button, clearing by itself on return, and the
       offline edits merging rather than diverging.
 - [ ] **7. Removal mid-session.** Owner removes a collaborator who is typing. Should
