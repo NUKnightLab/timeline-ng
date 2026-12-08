@@ -147,6 +147,7 @@ const ROOM_KEY = 'tl-collab-room';
 /** The close code the room uses for "you are not on this list any more". */
 const REFUSED_CODE = 4403;
 
+
 export function collabRoom(search = window.location.search): string | null {
   if (!COLLAB_URL) return null;
   const fromUrl = new URLSearchParams(search).get('collab');
@@ -241,6 +242,23 @@ export async function attachCollab(
 
   const provider = new WebsocketProvider(base, room, doc, {
     protocols: [AUTH_PROTOCOL, token],
+    /**
+     * Which of our two close codes is worth coming back from.
+     *
+     * y-websocket's default treats the whole 4400-4499 range as permanent —
+     * it stops reconnecting and emits `closed`. That is right for 4403, where
+     * there is nothing to come back to, and wrong for 4401, which every long
+     * session reaches the moment its token hits the hour. With the default in
+     * place a tab that had been open for fifty minutes stopped reconnecting
+     * for good while the UI went on accepting edits, which is the staging bug
+     * this whole file has been chasing: the room was never lost, the client
+     * had quietly given up on it.
+     *
+     * The re-mint below rides the ordinary reconnection, so allowing the
+     * retry is the entire repair. Early attempts may still present the stale
+     * token if the mint has not landed yet; the backoff outlasts that.
+     */
+    shouldReconnect: (event) => event.code !== REFUSED_CODE,
   });
 
   /**
@@ -324,7 +342,11 @@ export async function attachCollab(
       report(minting ? 'reconnecting' : 'signed-out');
     }, GRACE_MS);
     stallTimer = setTimeout(() => {
-      if (reported === 'reconnecting') report('stalled');
+      if (reported !== 'reconnecting') return;
+      // Re-read rather than trusted from eight seconds ago: a connection that
+      // was merely slow then and is offline now would otherwise be told to
+      // try again, which is the one thing a machine with no network cannot do.
+      report(offline() ? 'offline' : 'stalled');
     }, STALL_MS);
   });
 
@@ -332,10 +354,10 @@ export async function attachCollab(
    * The room putting us out, as opposed to the connection dropping.
    *
    * The server closes a removed collaborator's socket with 4403, and a socket
-   * whose token has run out with 4401. They look identical to y-websocket,
-   * which reconnects from both — right for the second, where re-minting is
-   * the whole repair, and wrong for the first, where there is nothing to come
-   * back to and retrying forever is how a removal comes out as silence.
+   * whose token has run out with 4401. `shouldReconnect` above is what keeps
+   * them apart — the library's own default retires both — and this is the
+   * other half: the room is gone for good, so the editor has to be told, or a
+   * removal comes out as silence.
    *
    * Only the close is watched, not the refused upgrade: a browser is not told
    * why a websocket handshake failed, by design, so the 403 that refuses a

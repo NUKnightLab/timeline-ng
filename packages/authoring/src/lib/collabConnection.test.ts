@@ -19,8 +19,15 @@ class FakeProvider {
   connected = 0;
   destroyed = 0;
   #handlers: Handler[] = [];
-  constructor(_base: string, _room: string, _doc: unknown, opts: { protocols: string[] }) {
+  shouldReconnect?: (event: { code: number }) => boolean;
+  constructor(
+    _base: string,
+    _room: string,
+    _doc: unknown,
+    opts: { protocols: string[]; shouldReconnect?: (event: { code: number }) => boolean },
+  ) {
     this.protocols = opts.protocols;
+    this.shouldReconnect = opts.shouldReconnect;
     FakeProvider.last = this;
   }
   on(event: string, handler: Handler) { if (event === 'status') this.#handlers.push(handler); }
@@ -123,6 +130,26 @@ describe('connection reporting', () => {
     provider.emit('disconnected');
     await vi.advanceTimersByTimeAsync(45_000);
     expect(seen).toEqual(['offline']);
+  });
+
+  it('comes back from an expired token and stays away from a removal', async () => {
+    const { provider } = await session();
+    // y-websocket's own default calls the whole 4400-4499 range permanent,
+    // which silently retired every session that reached its token's hour.
+    expect(provider.shouldReconnect?.({ code: 4401 })).toBe(true);
+    expect(provider.shouldReconnect?.({ code: 4403 })).toBe(false);
+  });
+
+  it('calls a gap that went offline midway offline, not stalled', async () => {
+    const { seen, provider } = await session();
+    provider.emit('disconnected');
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(seen).toEqual(['reconnecting']);
+    // The network goes after the first check, which is the ordinary shape of
+    // a flaky connection finally dropping.
+    offline(true);
+    await vi.advanceTimersByTimeAsync(37_000);
+    expect(seen).toEqual(['reconnecting', 'offline']);
   });
 
   it('tries again by itself once the network is back', async () => {

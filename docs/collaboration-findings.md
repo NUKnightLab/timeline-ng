@@ -700,3 +700,46 @@ zone". For a static DID document, both are fine.
 
 Item 3 of the plan's *Pick up here* — hibernation where eviction is
 Cloudflare's decision — stays blocked until staging is reachable end to end.
+
+---
+
+## y-websocket retires a 4401, so a session died at its token's hour (2026-12-08)
+
+The room was never lost. The client gave up on it.
+
+y-websocket 3.1.0 decides whether a close is worth retrying with:
+
+```js
+const defaultShouldReconnect = (event) => !(event.code >= 4400 && event.code < 4500)
+```
+
+The room closes an expired token's socket with **4401**, deliberately distinct from 4403 so a
+client can tell "re-mint and come back" from "you are not welcome". Both sit inside that range.
+So the provider set `shouldConnect = false` and stopped reconnecting *for good*, while the editor
+went on accepting edits that reached nobody. Tokens are minted for 3000 seconds, so every session
+reached this at the fifty-minute mark. It is the overnight desync, and it is also what a tab left
+idle for half an hour was showing.
+
+Fixed by passing `shouldReconnect: (event) => event.code !== REFUSED_CODE`, which keeps 4403
+terminal and lets 4401 ride the ordinary reconnection — the re-mint was already wired to it.
+
+**Three things this hid, each found by looking for the first.**
+
+- One of the three `attachCollab` call sites passed no connection callback: the one that runs when
+  an owner turns collaboration on from the editor. That session reported its state to nobody for
+  its whole life, so the note could never appear for the person who created the room.
+- The `expired` state had one trigger — re-minting threw — and told everyone it reached that their
+  sign-in needed renewing. The likeliest reason that call throws is no network. Split into
+  `offline` and `signed-out`, and `signed-out` now carries the sign-in rather than a "Try again"
+  that cannot help.
+- `onLine` was read once, eight seconds in. A connection that was merely slow then and offline at
+  forty-five seconds escalated to "Still disconnected — Try again". Re-read at the stall mark.
+
+**The lesson is narrower than "read the library".** Close codes in the 4000-4999 range are
+application-defined *by the WebSocket spec*, and we used that freedom correctly. What we missed is
+that a library sitting in the middle may have its own policy over the same range, and ours
+happened to collide with it. Worth checking the next time a private code is chosen for anything.
+
+**How to exercise it without the wait:** `VITE_COLLAB_TOKEN_LIFETIME=90 pnpm authoring` mints
+ninety-second tokens, so the whole expiry path runs in a minute and a half. `?collabState` opens a
+picker for the notes themselves. Both are dev-only.
