@@ -2176,7 +2176,7 @@
   succeeds cannot wipe the thing being looked at. `import.meta.env.DEV` is a
   literal at build time, so none of this is in a deployed bundle.
 -->
-{#if devStates}
+{#if import.meta.env.DEV && devStates}
   <aside class="devstates">
     <span class="devstates-title">Connection note</span>
     {#each DEV_STATES as state (state)}
