@@ -508,9 +508,26 @@ stays as a fallback. Verified against the live network: a real `did:plc`
 round-trips, a document with no `alsoKnownAs` and a nonexistent DID both come
 back `null`.
 
-The general lesson is the one worth keeping: **the devnet puts every account on
-one PDS, so any call that silently assumes a shared PDS passes there and fails
-in the atmosphere.** Worth grepping for others before the pilot.
+**Swept for others, 2026-12-08, and it is the only one.** Every other call on
+`_state.agent` either names the reader's own repo (`agent.assertDid` or
+`session.sub`) or is a read that the PDS proxies. Measured rather than
+reasoned, against two live Bluesky PDS hosts: asking
+`puffball.us-east.host.bsky.network` about a DID hosted on
+`enoki.us-east.host.bsky.network` gives
+
+- `com.atproto.repo.describeRepo` -> **400 `RepoNotFound`**
+- `com.atproto.repo.getRecord` -> **200**, proxied
+
+So `recordExists`, `readTimelineFromUri` and `getCollectionItem` are all fine
+with a foreign repo, and `describeRepo` was a genuine special case rather than
+the first of a family. The one write that takes a URI-derived repo,
+`deleteTimeline`, is only ever reached from a row that came out of
+`listTimelines`, which lists the reader's own repo.
+
+The lesson still holds for the next thing we add: **the devnet puts every
+account on one PDS, so a call that assumes a shared PDS passes there and fails
+in the atmosphere.** What this sweep adds is that the assumption is only
+dangerous for the handful of endpoints a PDS refuses to proxy.
 
 ## Staging is behind Cloudflare Access (2026-12-07)
 
