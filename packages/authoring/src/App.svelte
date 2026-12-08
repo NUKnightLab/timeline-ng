@@ -90,13 +90,33 @@
    */
   let collabRefused = $state(false);
   /**
+   * A connection state asked for by hand, for looking at the notes.
+   *
+   * `?collabState=reconnecting|stalled|expired` pins the note open so its
+   * wording and tone can be read without living out a fifty-minute token.
+   * Dev builds only — `import.meta.env.DEV` is replaced with a literal at
+   * build time, so this branch is not in a deployed bundle at all.
+   *
+   * Pinned, not seeded: while it is set, a real session's reports are
+   * ignored, or an attach that succeeds would wipe the state a moment after
+   * it was asked for.
+   */
+  function forcedCollabState(): CollabConnection | null {
+    if (!import.meta.env.DEV || typeof location === 'undefined') return null;
+    const asked = new URLSearchParams(location.search).get('collabState');
+    return asked === 'reconnecting' || asked === 'stalled' || asked === 'expired'
+      ? asked
+      : null;
+  }
+
+  /**
    * What the socket is doing, as far as the reader needs to know.
    *
    * Starts and resets to `connected` because the note this feeds is about
    * losing a connection that existed: a session that never starts is
    * `collabError`, and saying both would be two notes for one fact.
    */
-  let collabConnection = $state<CollabConnection>('connected');
+  let collabConnection = $state<CollabConnection>(forcedCollabState() ?? 'connected');
   /**
    * Whether this account may write here. `null` until the room has said.
    *
@@ -340,7 +360,10 @@
 
   /** Guarded the same way: a stale session must not narrate the live one. */
   function connectionFor(gen: number): (state: CollabConnection) => void {
-    return (state) => { if (gen === collabGeneration) collabConnection = state; };
+    return (state) => {
+      if (forcedCollabState()) return;
+      if (gen === collabGeneration) collabConnection = state;
+    };
   }
 
   function refuseRoom(): void {
@@ -703,7 +726,7 @@
     membershipReady = null;
     collabOwnerLeft = false;
     collabRefused = false;
-    collabConnection = 'connected';
+    collabConnection = forcedCollabState() ?? 'connected';
     collabCanWrite = null;
     collabGeneration += 1;
     if (collabId) void ensureMembership(collabId);
@@ -1417,7 +1440,7 @@
         membershipReady = null;
         collabOwnerLeft = false;
         collabRefused = false;
-        collabConnection = 'connected';
+        collabConnection = forcedCollabState() ?? 'connected';
         collabCanWrite = null;
         collabGeneration += 1;
         try {
@@ -1488,7 +1511,7 @@
     membershipReady = null;
     collabOwnerLeft = false;
     collabRefused = false;
-    collabConnection = 'connected';
+    collabConnection = forcedCollabState() ?? 'connected';
     collabCanWrite = null;
     _unwatchRoom?.();
     _unwatchRoom = null;
@@ -1535,11 +1558,12 @@
     // older request could otherwise land on top of. Every place that assigns
     // this state wholesale bumps, so the rule has no exceptions to remember.
     membershipReady = null;
+    collabConnection = forcedCollabState() ?? 'connected';
     collabGeneration += 1;
     if (docId) noteDraft({ id: docId, title: timelineTitle, collabId: id, atUri: atUri ?? undefined, clean: pdsClean });
     drafts = listDrafts();
     try {
-      collab = await attachCollab(tldoc.doc, id, refusalFor(collabGeneration));
+      collab = await attachCollab(tldoc.doc, id, refusalFor(collabGeneration), connectionFor(collabGeneration));
       collabError = null;
       collabNeedsAuth = false;
     } catch (cause) {

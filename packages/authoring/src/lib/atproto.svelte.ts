@@ -223,7 +223,28 @@ export type PublishResult =
  * permission was added to the client metadata will fail here — see [P20] on
  * re-consent.
  */
-export async function mintServiceAuth(aud: string, lxm: string, lifetimeSeconds = 3_000): Promise<string> {
+/**
+ * How long a minted token lasts, and how to make that short on purpose.
+ *
+ * Fifty minutes is the real value. The whole re-mint path — the server's
+ * 4401, the client's reconnection, the note the reader sees — therefore takes
+ * the better part of an hour to reach, which is long enough that it went
+ * untested until a tab left open overnight tested it for us. In a dev build
+ * `VITE_COLLAB_TOKEN_LIFETIME=90` runs the same path in ninety seconds.
+ *
+ * Dev only: a deployed build has the literal 3000 here and no branch.
+ */
+const TOKEN_LIFETIME_S = (() => {
+  if (!import.meta.env.DEV) return 3_000;
+  const asked = Number(import.meta.env.VITE_COLLAB_TOKEN_LIFETIME);
+  return Number.isFinite(asked) && asked > 0 ? asked : 3_000;
+})();
+
+export async function mintServiceAuth(
+  aud: string,
+  lxm: string,
+  lifetimeSeconds = TOKEN_LIFETIME_S,
+): Promise<string> {
   if (_state.status !== 'signed-in') throw new Error('Not signed in.');
   const { agent } = _state;
   const resp = await agent.com.atproto.server.getServiceAuth({
