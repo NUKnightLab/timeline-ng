@@ -743,3 +743,36 @@ happened to collide with it. Worth checking the next time a private code is chos
 **How to exercise it without the wait:** `VITE_COLLAB_TOKEN_LIFETIME=90 pnpm authoring` mints
 ninety-second tokens, so the whole expiry path runs in a minute and a half. `?collabState` opens a
 picker for the notes themselves. Both are dev-only.
+
+---
+
+## A big upload looks like a hang (2026-12-08)
+
+Found while running the staging media check with a 4.7 MB image, which took long
+enough that the first reading was "nothing is happening."
+
+Something *is* shown. `EventEditor` sets `uploadStatus = 'uploading'` and the dropzone
+swaps its contents for one line of text. But:
+
+- `.dropzone-spinner { font-size: 0.85rem; color: #888; }` — it is named spinner and is
+  not one. Static grey text, no motion, in a box that otherwise looks inert.
+- No progress, determinate or otherwise. `uploadMedia` is a single `await`; nothing
+  reports bytes sent.
+- **No size guard anywhere.** Neither `EventEditor` nor `mediaUpload` looks at
+  `file.size`, so a file of any size is attempted with no warning, and the first hint
+  that it was a lot is how long the grey text sits there.
+
+A collaborator's upload goes to the room's R2 over a real network rather than to
+IndexedDB, so this is the first place where a slow upload is the normal case rather
+than an edge one. The same code path has always been there; the collaboration server
+is what made it slow enough to notice.
+
+Three fixes, cheapest first: say the file's size in the message, animate the thing that
+is already called a spinner, and warn above some threshold before starting. Real
+progress needs the upload swapped off `fetch` onto something that reports it.
+
+**Not a bug, noticed alongside it:** the console shows `RecordNotFound` for
+`app.bsky.actor.profile/self` when a collaborator has no Bluesky profile record. That is
+`handleForDid`'s best-effort avatar lookup failing as designed, and it is already caught.
+It does mean the console is noisiest exactly when a collaborator is least like a Bluesky
+user, which is the opposite of helpful.

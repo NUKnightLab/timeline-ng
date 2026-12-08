@@ -1,0 +1,41 @@
+# Staging checks, 2026-12-08
+
+The live run of the list in [phase2-plan.md](phase2-plan.md). That file says *why* each
+one matters; this one is for ticking off while doing them. Fold the results into
+[collaboration-findings.md](collaboration-findings.md) and delete this file when the run
+is done.
+
+Room A started ~14:23. Eviction check due ~14:58, token boundary ~15:18.
+
+## Room B — the quick ones
+
+- [ ] **4. Publish state replication.** Collaborator edits, owner publishes. The
+      collaborator's label should go clean with no reload, and back to "Unpublished
+      changes" on their next edit. New code, never run outside local dev.
+- [x] **5a. Media, small.** Collaborator uploads an image, owner sees it.
+      *Passed 2026-12-08 with a 4.7 MB image. Slow, and the UI gave no useful sign of
+      it — written up in the findings doc.*
+- [ ] **5b. Media, large.** Over 10 MB, against the Workers request-body limit.
+- [ ] **6. Network drop.** Wifi off mid-edit for a minute, then back. Expect the grey
+      "You are offline" note with no button, clearing by itself on return, and the
+      offline edits merging rather than diverging.
+- [ ] **7. Removal mid-session.** Owner removes a collaborator who is typing. Should
+      stop cleanly on 4403 rather than retry in silence. This is the close-code path
+      that changed today.
+
+## Room A — the ones that need the clock
+
+- [ ] **8. Idle eviction (~14:58).** Type in one window after ~35 minutes idle. Does the
+      other receive it? This is the check that failed this morning.
+- [ ] **9. Token boundary (~15:18).** Type again past the 3000-second token. Expect a
+      brief "Reconnecting" that clears, with edits still crossing. This is today's 4401
+      fix in the wild.
+- [ ] **10. Cold start.** Close every room A tab, wait 30 minutes, reopen. Document
+      intact, collaborator list and roles right?
+
+## Not in this run
+
+Owner-side publishing from an account whose PDS has no blob support. A collaborator
+needs none — their media goes to the room's R2, and the owner's publish is what
+re-uploads it — so `pds.rip` is fine on the collaborator side and untested on the owner
+side.
