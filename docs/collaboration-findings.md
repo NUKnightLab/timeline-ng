@@ -486,6 +486,32 @@ where eviction is their decision and the pauses are real ones; that still
 waits on there being an environment to deploy to, which is the same thing
 blocking `pnpm --filter @timeline-ng/collab deploy`.
 
+## describeRepo only answers for repos its PDS hosts (2026-12-08)
+
+A collaborator on staging saw neither "Owned by …" nor the button explaining
+who may publish — just the inert "Unpublished changes" text. Nothing in the
+console, and a hard reload changed nothing.
+
+`handleForDid` called `describeRepo({ repo: did })` on `_state.agent`, which is
+bound to the *reader's* own PDS, and a PDS answers `describeRepo` only for
+repos it hosts. On the devnet every account lives in one container, so this
+always worked and looked correct. On the real network an owner and a
+collaborator are routinely on different PDSes, so it returns `RepoNotFound`,
+the `catch` turns that into `null`, and every piece of UI gated on
+`ownerHandle` silently disappears.
+
+Resolved publicly instead: the DID document from the PLC directory (or
+`/.well-known/did.json` for `did:web`), then the claimed handle verified by
+resolving it back and requiring the same DID. `alsoKnownAs` is self-asserted,
+so without that check anyone could display themselves as anyone. The agent
+stays as a fallback. Verified against the live network: a real `did:plc`
+round-trips, a document with no `alsoKnownAs` and a nonexistent DID both come
+back `null`.
+
+The general lesson is the one worth keeping: **the devnet puts every account on
+one PDS, so any call that silently assumes a shared PDS passes there and fails
+in the atmosphere.** Worth grepping for others before the pilot.
+
 ## Staging is behind Cloudflare Access (2026-12-07)
 
 The first deploy of `workers/collab` went out to staging and worked — Wrangler

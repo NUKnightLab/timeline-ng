@@ -258,9 +258,72 @@ export function rememberHandle(did: string, handle: string): void {
   _handleByDid.set(did, handle.replace(/^@/, ''));
 }
 
+/**
+ * The handle in a DID document, verified against the directory that issued it.
+ *
+ * `alsoKnownAs` is whatever the DID's controller put there, so taking it at
+ * face value would let anyone display themselves as anyone. Resolving the
+ * claimed handle back and requiring it to name the same DID is what makes it
+ * a fact rather than an assertion; a mismatch returns nothing, and the caller
+ * falls back to the DID.
+ */
+async function publicHandleForDid(did: string): Promise<string | null> {
+  const plc = PLC_URL ?? 'https://plc.directory';
+  const resolver = HANDLE_RESOLVER ?? 'https://bsky.social';
+
+  let doc: { alsoKnownAs?: string[] };
+  if (did.startsWith('did:plc:')) {
+    const resp = await fetch(`${plc}/${encodeURIComponent(did)}`);
+    if (!resp.ok) return null;
+    doc = await resp.json() as { alsoKnownAs?: string[] };
+  } else if (did.startsWith('did:web:')) {
+    const host = decodeURIComponent(did.slice('did:web:'.length).split(':')[0]);
+    const resp = await fetch(`https://${host}/.well-known/did.json`);
+    if (!resp.ok) return null;
+    doc = await resp.json() as { alsoKnownAs?: string[] };
+  } else {
+    return null;
+  }
+
+  const claimed = doc.alsoKnownAs?.find((a) => a.startsWith('at://'))?.slice('at://'.length);
+  if (!claimed) return null;
+
+  const check = await fetch(
+    `${resolver}/xrpc/com.atproto.identity.resolveHandle?handle=${encodeURIComponent(claimed)}`,
+  );
+  if (!check.ok) return null;
+  const { did: resolved } = await check.json() as { did?: string };
+  return resolved === did ? claimed : null;
+}
+
+/**
+ * Resolved publicly, not through the signed-in account's own PDS.
+ *
+ * This used to call `describeRepo` on `_state.agent`, which is bound to the
+ * *reader's* PDS — and a PDS answers `describeRepo` only for repos it hosts.
+ * On the devnet every account lives in one container, so it always worked; on
+ * the real network a collaborator and an owner are routinely on different
+ * PDSes and it returns `RepoNotFound` every time. The symptom was a
+ * collaborator seeing neither "Owned by …" nor the button explaining who may
+ * publish, with nothing in the console and nothing a reload could fix.
+ *
+ * The agent stays as a fallback for the case the public path cannot serve:
+ * an account on the same PDS whose directory entry is unreachable.
+ */
 export async function handleForDid(did: string): Promise<string | null> {
   const known = _handleByDid.get(did);
   if (known) return known;
+
+  try {
+    const found = await publicHandleForDid(did);
+    if (found) {
+      _handleByDid.set(did, found);
+      return found;
+    }
+  } catch {
+    // Fall through to the agent.
+  }
+
   if (_state.status !== 'signed-in') return null;
   try {
     const resp = await _state.agent.com.atproto.repo.describeRepo({ repo: did });

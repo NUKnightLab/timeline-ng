@@ -42,6 +42,15 @@
   const signedIn = $derived(auth.status === 'signed-in');
 
   /**
+   * Which row is the reader's own.
+   *
+   * The list names everyone by handle, and a handle you chose is not always a
+   * handle you recognise at a glance in a column of them — least of all the
+   * owner's row, which a collaborator reads as "somebody else" by default.
+   */
+  const myDid = $derived(auth.status === 'signed-in' ? auth.agent.did ?? null : null);
+
+  /**
    * Handles for the DIDs on the list, resolved as they appear.
    *
    * A DID is the right thing to store and the wrong thing to show — nobody
@@ -204,6 +213,7 @@
       {#if owner}
         <li class="collab__row">
           <span class="collab__did" title={owner}>{shown(owner)}</span>
+          {#if owner === myDid}<span class="collab__you">you</span>{/if}
           <!--
             The sheet listed the owner exactly as before while a banner above
             it said they had deleted the timeline. Both were true of what they
@@ -216,6 +226,7 @@
       {#each Object.entries(collaborators) as [did, theirRole] (did)}
         <li class="collab__row">
           <span class="collab__did" title={did}>{shown(did)}</span>
+          {#if did === myDid}<span class="collab__you">you</span>{/if}
           {#if canInvite}
             <select
               class="collab__select collab__select--row"
@@ -354,6 +365,16 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     color: #a3e635;
+  }
+
+  /* Never truncates with the handle beside it: it is the shorter fact and the
+     one that stops the reader skimming past their own row. */
+  .collab__you {
+    flex: none;
+    font-size: 0.68rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #9ca3af;
   }
 
   /* Both sit where the role belongs, whether it is a label or a control. */
