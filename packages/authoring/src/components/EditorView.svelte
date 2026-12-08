@@ -873,17 +873,34 @@
       Yjs keeps editing local and merges on reconnection, so there is nothing
       to stop doing.
     -->
+    {@const waiting = collabConnection === 'reconnecting' || collabConnection === 'offline'}
     <div
       class="collab-note"
-      class:collab-note--waiting={collabConnection === 'reconnecting'}
-      role={collabConnection === 'reconnecting' ? 'status' : 'alert'}
+      class:collab-note--waiting={waiting}
+      role={waiting ? 'status' : 'alert'}
     >
       {#if collabConnection === 'reconnecting'}
         <span>Reconnecting — your edits are safe here and will catch up.</span>
-      {:else if collabConnection === 'expired'}
+      {:else if collabConnection === 'offline'}
+        <!--
+          No button: there is nothing here that would fix it, and offering one
+          invites the reader to keep pressing it at a machine with no network.
+          The session reconnects itself when the browser says it can.
+        -->
+        <span>
+          You are offline — your edits are safe here and will catch up when you
+          are back.
+        </span>
+      {:else if collabConnection === 'signed-out'}
+        <!--
+          The one state whose repair is not "wait" and not "try again". Asking
+          somebody to retry a connection that is refusing their credentials
+          sends them looking for a sign-in button that is in a menu they have
+          no reason to open, so the note carries the sign-in itself.
+        -->
         <span>
           Disconnected: your sign-in needs renewing. Your edits are safe on this
-          device but are reaching nobody until the room is back.
+          device but are reaching nobody until you sign in again.
         </span>
       {:else}
         <span>
@@ -891,7 +908,9 @@
           reaching nobody, and you will not see anyone else's.
         </span>
       {/if}
-      {#if onreconnect && collabConnection !== 'reconnecting'}
+      {#if collabConnection === 'signed-out' && onreauthorize}
+        <button class="collab-note__action" onclick={onreauthorize}>Sign in again</button>
+      {:else if collabConnection === 'stalled' && onreconnect}
         <button class="collab-note__action" onclick={onreconnect}>Try again</button>
       {/if}
     </div>

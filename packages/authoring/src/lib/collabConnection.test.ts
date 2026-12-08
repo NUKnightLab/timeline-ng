@@ -51,9 +51,23 @@ async function session() {
   return { s, seen, provider: FakeProvider.last! };
 }
 
+/**
+ * What the browser says about the network.
+ *
+ * Redefined rather than assigned: `navigator.onLine` is a getter, and the
+ * session reads it live at the moment it decides what to call the gap.
+ */
+function offline(yes: boolean) {
+  Object.defineProperty(window.navigator, 'onLine', {
+    configurable: true,
+    get: () => !yes,
+  });
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   mint = () => Promise.resolve('token-fresh');
+  offline(false);
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -89,14 +103,44 @@ describe('connection reporting', () => {
     expect(seen).toEqual(['reconnecting', 'stalled', 'connected']);
   });
 
-  it('calls it expired when re-minting is what is failing', async () => {
+  it('says signed-out when re-minting is what is failing', async () => {
     const { seen, provider } = await session();
     mint = () => Promise.reject(new Error('session is gone'));
     provider.emit('disconnected');
     await vi.advanceTimersByTimeAsync(8_000);
     // Not "reconnecting": this one will never fix itself, because every
     // attempt presents a token the server has already refused.
-    expect(seen).toEqual(['expired']);
+    expect(seen).toEqual(['signed-out']);
+  });
+
+  it('blames the network, not the sign-in, when the browser says offline', async () => {
+    const { seen, provider } = await session();
+    // The same failure as above — minting cannot reach a PDS with no network —
+    // and the whole point of the split is that it must not read as a dead
+    // session, which is what sends somebody off to re-authenticate for nothing.
+    mint = () => Promise.reject(new Error('NetworkError'));
+    offline(true);
+    provider.emit('disconnected');
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(seen).toEqual(['offline']);
+  });
+
+  it('tries again by itself once the network is back', async () => {
+    const { seen, provider } = await session();
+    mint = () => Promise.reject(new Error('NetworkError'));
+    offline(true);
+    provider.emit('disconnected');
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(seen).toEqual(['offline']);
+
+    offline(false);
+    mint = () => Promise.resolve('fresh');
+    window.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(0);
+    // Reported before the attempt rather than after it: y-websocket emits one
+    // `disconnected` per outage, so nothing else here would ever revisit it.
+    expect(seen).toEqual(['offline', 'reconnecting']);
+    expect(provider.connected).toBeGreaterThan(0);
   });
 
   it('does not call a slow mint an expired one', async () => {

@@ -101,12 +101,31 @@
    * ignored, or an attach that succeeds would wipe the state a moment after
    * it was asked for.
    */
-  function forcedCollabState(): CollabConnection | null {
-    if (!import.meta.env.DEV || typeof location === 'undefined') return null;
-    const asked = new URLSearchParams(location.search).get('collabState');
-    return asked === 'reconnecting' || asked === 'stalled' || asked === 'expired'
-      ? asked
+  const DEV_STATES = ['reconnecting', 'stalled', 'offline', 'signed-out'] as const;
+
+  /** Whether `?collabState` was asked for at all, and what it pinned. */
+  function askedCollabState(): CollabConnection | null | undefined {
+    if (!import.meta.env.DEV || typeof location === 'undefined') return undefined;
+    const params = new URLSearchParams(location.search);
+    if (!params.has('collabState')) return undefined;
+    const asked = params.get('collabState');
+    return (DEV_STATES as readonly string[]).includes(asked ?? '')
+      ? (asked as CollabConnection)
       : null;
+  }
+
+  /** Shown for the whole session once asked for, so the picker can be used. */
+  let devStates = $state(askedCollabState() !== undefined);
+  let pinnedCollab = $state<CollabConnection | null>(askedCollabState() ?? null);
+
+  function forcedCollabState(): CollabConnection | null {
+    return pinnedCollab;
+  }
+
+  /** Pin a state, or go back to reporting what the socket is really doing. */
+  function pinCollab(state: CollabConnection | null) {
+    pinnedCollab = state;
+    collabConnection = state ?? 'connected';
   }
 
   /**
@@ -1462,6 +1481,12 @@
 
       // Returning from an OAuth redirect, reopen whatever was being edited.
       if (_startInEditor && _restoreDocId) await openDraft(_restoreDocId);
+
+      // Dev only: the notes the picker pins are editor chrome, so landing on
+      // the home screen and making the reader click through is friction with
+      // no purpose. An empty draft is enough to read a note against, and
+      // `goHome` forgets an empty draft rather than listing it.
+      if (devStates && view !== 'editor') await enterEditor();
     })();
 
     if (!collabRoom()) void initAuth();
@@ -2144,6 +2169,31 @@
   />
 {/if}
 
+<!--
+  Dev only: the connection notes, on demand.
+  `?collabState` opens this; `?collabState=stalled` opens it pinned. While a
+  state is pinned the real session's reports are ignored, so an attach that
+  succeeds cannot wipe the thing being looked at. `import.meta.env.DEV` is a
+  literal at build time, so none of this is in a deployed bundle.
+-->
+{#if devStates}
+  <aside class="devstates">
+    <span class="devstates-title">Connection note</span>
+    {#each DEV_STATES as state (state)}
+      <button
+        class="devstates-btn"
+        class:devstates-on={pinnedCollab === state}
+        onclick={() => pinCollab(state)}
+      >{state}</button>
+    {/each}
+    <button
+      class="devstates-btn"
+      class:devstates-on={pinnedCollab === null}
+      onclick={() => pinCollab(null)}
+    >live</button>
+  </aside>
+{/if}
+
 {#if conflict}
   <ConflictChoice
     analysis={conflict.analysis}
@@ -2158,4 +2208,49 @@
 {/if}
 
 <style>
+  /*
+   * Flat selectors and explicit margins: Orangeline styles bare buttons, and
+   * a dev tool that drifts with the theme is one more thing to wonder about.
+   */
+  .devstates {
+    position: fixed;
+    right: 0.75rem;
+    bottom: 0.75rem;
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.35rem 0.5rem;
+    border: 1px solid #cbd5e1;
+    border-radius: 0.3rem;
+    background: #ffffff;
+    box-shadow: 0 1px 6px rgba(15, 23, 42, 0.18);
+    font-size: 0.72rem;
+  }
+
+  .devstates-title {
+    margin: 0 0.35rem 0 0;
+    color: #64748b;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  .devstates-btn {
+    margin: 0;
+    padding: 0.2rem 0.45rem;
+    border: 1px solid #cbd5e1;
+    border-radius: 0.2rem;
+    background: #f8fafc;
+    color: #334155;
+    font-size: 0.72rem;
+    text-transform: none;
+    text-shadow: none;
+    cursor: pointer;
+  }
+
+  .devstates-on {
+    border-color: #0f766e;
+    background: #0f766e;
+    color: #ffffff;
+  }
 </style>

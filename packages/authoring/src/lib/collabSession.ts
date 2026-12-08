@@ -41,13 +41,27 @@ const SERVICE_LXM = 'com.knightlab.drafts.connect';
 /**
  * What the editor is allowed to say about the connection.
  *
- * Deliberately four states and not a boolean. `reconnecting` and `stalled`
+ * Deliberately five states and not a boolean. `reconnecting` and `stalled`
  * differ only in how long it has been, which is the difference between "wait"
- * and "do something"; `expired` is the one that will never fix itself,
- * because re-minting is failing and every reconnection attempt is presenting
- * a token the server has already refused.
+ * and "do something".
+ *
+ * The last two are both "re-minting threw", split by the only question whose
+ * answer changes what the reader should do. Offline, the repair is to get a
+ * network back and nothing on screen is worth acting on. Online, the token
+ * call reached a PDS that would not issue one, and the likeliest reason is a
+ * session that has run out — which the person fixes by signing in again, not
+ * by waiting or retrying.
+ *
+ * The split exists because the single state it replaces told everyone their
+ * sign-in needed renewing, including the far more common case of a laptop
+ * with its wifi off.
  */
-export type CollabConnection = 'connected' | 'reconnecting' | 'stalled' | 'expired';
+export type CollabConnection =
+  | 'connected'
+  | 'reconnecting'
+  | 'stalled'
+  | 'offline'
+  | 'signed-out';
 
 /**
  * How long a gap has to last before it is worth mentioning.
@@ -276,6 +290,15 @@ export async function attachCollab(
     onConnection?.(next);
   };
 
+  /**
+   * The browser's own answer, trusted only when it says no.
+   *
+   * `onLine` false means the OS has no network and the mint never had a
+   * chance; true means only that an interface exists, which is why it is read
+   * as a way to *withdraw* the alarming message rather than to raise it.
+   */
+  const offline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
+
   const quiet = () => {
     clearTimeout(graceTimer);
     clearTimeout(stallTimer);
@@ -297,7 +320,8 @@ export async function attachCollab(
       // `minting` is read here rather than in the catch so a failure that the
       // old token survives never flashes an alarm: by now the reconnection has
       // had its eight seconds to succeed and has not.
-      report(minting ? 'reconnecting' : 'expired');
+      if (offline()) return report('offline');
+      report(minting ? 'reconnecting' : 'signed-out');
     }, GRACE_MS);
     stallTimer = setTimeout(() => {
       if (reported === 'reconnecting') report('stalled');
@@ -321,6 +345,22 @@ export async function attachCollab(
     if (event?.code === REFUSED_CODE) onRefused?.();
   });
 
+  /**
+   * Coming back from offline, which nothing else here would notice.
+   *
+   * y-websocket emits `disconnected` once per lost connection, not once per
+   * failed attempt, so an outage produces a single status event and then
+   * silence. Without this the state stays `offline` until some later
+   * reconnection happens to succeed — which, with the socket already closed
+   * and the backoff grown, can be a while after the network is back.
+   */
+  const woken = () => {
+    if (reported !== 'offline') return;
+    report('reconnecting');
+    void refresh().then(() => provider.connect());
+  };
+  if (typeof window !== 'undefined') window.addEventListener('online', woken);
+
   return {
     room,
     retry: () => {
@@ -328,6 +368,7 @@ export async function attachCollab(
     },
     destroy: () => {
       quiet();
+      if (typeof window !== 'undefined') window.removeEventListener('online', woken);
       provider.destroy();
     },
   };
