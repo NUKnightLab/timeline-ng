@@ -68,7 +68,10 @@ API host.*
    Passed on devnet, unproven against real R2 and real round trips:
 
    - **Media.** A collaborator uploads an image and the owner sees it; then a deliberately large
-     one, which is the first thing to meet the Workers request-body limit and real upload latency.
+     one. Real upload latency is the point; the body limit is not, and the earlier note here
+     that said it was had the number wrong. The inbound limit comes from the zone's
+     Cloudflare plan rather than the Workers plan — 100 MB on Free and Pro, a 413 above
+     it — so a 10 MB file is nowhere near it.
    - **Removal mid-session.** The owner removes a collaborator who is typing. Should stop cleanly
      on 4403 rather than retry in silence.
 
