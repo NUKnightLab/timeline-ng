@@ -51,7 +51,8 @@ Room A started ~14:23. Eviction check due ~14:58, token boundary ~15:18.
 - [x] **Owner's edits invisible in Safari.** Found on devnet 2026-12-08 while running
       the token-rollover loop. Not a sync fault: incoming edits were deferred while a
       caret sat in a field, and only `focusout` paid the debt — which macOS Safari never
-      fires when you click a button. Fixed; see the findings doc.
+      fires when you click a button. Fixed, and re-tested in Safari on devnet the same
+      day: the owner's edits now arrive without a click. See the findings doc.
 
 ## Not in this run
 

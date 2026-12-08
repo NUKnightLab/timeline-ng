@@ -845,3 +845,11 @@ engines and a real room. Worth remembering when deciding what a pilot has to cov
 
 The better long-term shape is for `resyncFrom` to skip only the focused field instead of
 deferring the whole panel, which would make the window unnecessary. Not done here.
+
+**Re-tested in Safari the same day and the symptom is gone.** Also worth recording, since
+it bounds how bad the deferral window can be: every text field commits on each keystroke
+(`oninput={() => buildAndEmit()}`, and per change in the rich-text fields), so the
+author's words are already in the document while they type. A resync therefore reassigns
+the same strings and changes nothing. The deferral protects the caret and selection, not
+the text — and a field whose value genuinely moves underneath the author is one somebody
+else is editing, which field-level last-write-wins settles whatever the window is.
