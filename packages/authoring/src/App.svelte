@@ -6,7 +6,7 @@
   import { initAuth, signIn } from './lib/atproto.svelte.ts';
   import { generatePoster } from './lib/poster.ts';
   import CollabInviteView from './components/CollabInviteView.svelte';
-  import { collabRoom, attachCollab, forgetCollabRoom, CollabUnavailable, type CollabSession } from './lib/collabSession.ts';
+  import { collabRoom, attachCollab, forgetCollabRoom, CollabUnavailable, type CollabSession, type CollabConnection } from './lib/collabSession.ts';
   import { CollabRequestFailed, leaveRoom, membership } from './lib/collabApi.ts';
   import { collabAvailable, membership as fetchMembership } from './lib/collabApi.ts';
   import { liftRoomMediaIntoRepo } from './lib/mediaUpload.svelte.ts';
@@ -89,6 +89,14 @@
    * obvious reading is the wrong one.
    */
   let collabRefused = $state(false);
+  /**
+   * What the socket is doing, as far as the reader needs to know.
+   *
+   * Starts and resets to `connected` because the note this feeds is about
+   * losing a connection that existed: a session that never starts is
+   * `collabError`, and saying both would be two notes for one fact.
+   */
+  let collabConnection = $state<CollabConnection>('connected');
   /**
    * Whether this account may write here. `null` until the room has said.
    *
@@ -328,6 +336,11 @@
    */
   function refusalFor(gen: number): () => void {
     return () => { if (gen === collabGeneration) refuseRoom(); };
+  }
+
+  /** Guarded the same way: a stale session must not narrate the live one. */
+  function connectionFor(gen: number): (state: CollabConnection) => void {
+    return (state) => { if (gen === collabGeneration) collabConnection = state; };
   }
 
   function refuseRoom(): void {
@@ -690,6 +703,7 @@
     membershipReady = null;
     collabOwnerLeft = false;
     collabRefused = false;
+    collabConnection = 'connected';
     collabCanWrite = null;
     collabGeneration += 1;
     if (collabId) void ensureMembership(collabId);
@@ -697,7 +711,7 @@
     collabNeedsAuth = false;
     if (collabId) {
       watchRoomState(collabId);
-      void attachCollab(tldoc.doc, collabId, refusalFor(collabGeneration))
+      void attachCollab(tldoc.doc, collabId, refusalFor(collabGeneration), connectionFor(collabGeneration))
         .then((session) => (collab = session))
         .catch((cause) => {
           collabError = cause instanceof Error ? cause.message : String(cause);
@@ -1403,11 +1417,12 @@
         membershipReady = null;
         collabOwnerLeft = false;
         collabRefused = false;
+        collabConnection = 'connected';
         collabCanWrite = null;
         collabGeneration += 1;
         try {
           watchRoomState(room);
-          collab = await attachCollab(tldoc.doc, room, refusalFor(collabGeneration));
+          collab = await attachCollab(tldoc.doc, room, refusalFor(collabGeneration), connectionFor(collabGeneration));
           await keepJoinedRoom(room);
         } catch (cause) {
           collabError = cause instanceof Error ? cause.message : String(cause);
@@ -1473,6 +1488,7 @@
     membershipReady = null;
     collabOwnerLeft = false;
     collabRefused = false;
+    collabConnection = 'connected';
     collabCanWrite = null;
     _unwatchRoom?.();
     _unwatchRoom = null;
@@ -2004,6 +2020,8 @@
   <EditorView
     {collabError}
     {collabRefused}
+    {collabConnection}
+    onreconnect={() => collab?.retry()}
     {collabCanWrite}
     {collabNeedsAuth}
     onreauthorize={handleReauthorize}

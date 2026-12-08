@@ -8,6 +8,7 @@
   import { setHistoryHandler } from '../lib/historyBus.ts';
   import type { HistoryDirection } from '../lib/historyBus.ts';
   import type { HistoryTarget } from '../lib/historyTarget.ts';
+  import type { CollabConnection } from '../lib/collabSession.ts';
 
   import EventList from './EventList.svelte';
   import EventEditor from './EventEditor.svelte';
@@ -51,6 +52,10 @@
     collabError?: string | null;
     /** The room refused us — not a connection to wait on. */
     collabRefused?: boolean;
+    /** What the socket is doing — see `CollabConnection` in collabSession.ts. */
+    collabConnection?: CollabConnection;
+    /** Mint a fresh token and try the room again, for a reader who asks. */
+    onreconnect?: () => void;
     /** Whether this account may write here; null until the room has said. */
     collabCanWrite?: boolean | null;
     /** True when authorizing again would fix it, which turns the note into an offer. */
@@ -138,7 +143,7 @@
 
   let {
     timelineTitle, titleEvent, entries, selectedId, selectedEvent, isEditingTitle,
-    timeline, atUri, pdsClean, publishStatus, publishTone = 'ok', syncNote = null, syncTone = 'info', collabError = null, collabRefused = false, collabCanWrite = null, collabNeedsAuth = false, onreauthorize,
+    timeline, atUri, pdsClean, publishStatus, publishTone = 'ok', syncNote = null, syncTone = 'info', collabError = null, collabRefused = false, collabConnection = 'connected', onreconnect, collabCanWrite = null, collabNeedsAuth = false, onreauthorize,
     collabEnabled = false, collabId = null, collaborators = {}, collabOwner = null, collabOwnerLeft = false, mediaRoom = null, canInvite = false, collabInviteUrl = null, onpromoted, oncollaborators, ondismissnote, onforkdeleted,
     onreviewincoming = null,
     forkCount = 0, settledForkCount = 0, onreviewfork, onforgetsettledforks,
@@ -857,6 +862,39 @@
         <span>Not connected to the collaboration session — {collabError}</span>
       {/if}
     </div>
+  {:else if collabConnection !== 'connected'}
+    <!--
+      Last in the chain because the three above describe a session that never
+      started, and this one a session that did and then stopped. Saying both
+      would be two notes for one fact.
+
+      Each says where the work is before it says what is wrong: "still here"
+      is the thing the reader needs first, and it is true in all three cases —
+      Yjs keeps editing local and merges on reconnection, so there is nothing
+      to stop doing.
+    -->
+    <div
+      class="collab-note"
+      class:collab-note--waiting={collabConnection === 'reconnecting'}
+      role={collabConnection === 'reconnecting' ? 'status' : 'alert'}
+    >
+      {#if collabConnection === 'reconnecting'}
+        <span>Reconnecting — your edits are safe here and will catch up.</span>
+      {:else if collabConnection === 'expired'}
+        <span>
+          Disconnected: your sign-in needs renewing. Your edits are safe on this
+          device but are reaching nobody until the room is back.
+        </span>
+      {:else}
+        <span>
+          Still disconnected. Your edits are safe on this device but are
+          reaching nobody, and you will not see anyone else's.
+        </span>
+      {/if}
+      {#if onreconnect && collabConnection !== 'reconnecting'}
+        <button class="collab-note__action" onclick={onreconnect}>Try again</button>
+      {/if}
+    </div>
   {/if}
 
   <!--
@@ -1562,6 +1600,14 @@
     border-bottom: 1px solid #f5c6c0;
     font-size: 0.82rem;
     color: #611a15;
+  }
+
+  /* Waiting is not an alarm. Same shelf, same height, no red: a gap that is
+     about to close should not look like the one that will not. */
+  .collab-note--waiting {
+    background: #f3f4f6;
+    border-bottom-color: #d1d5db;
+    color: #374151;
   }
 
   .collab-note__action {

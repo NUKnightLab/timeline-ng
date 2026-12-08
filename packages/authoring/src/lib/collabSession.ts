@@ -38,8 +38,34 @@ const AUTH_PROTOCOL = 'atproto-service-auth';
 const SERVICE_LXM = 'com.knightlab.drafts.connect';
 
 /** What the provider resolves to, narrowed to what callers here need. */
+/**
+ * What the editor is allowed to say about the connection.
+ *
+ * Deliberately four states and not a boolean. `reconnecting` and `stalled`
+ * differ only in how long it has been, which is the difference between "wait"
+ * and "do something"; `expired` is the one that will never fix itself,
+ * because re-minting is failing and every reconnection attempt is presenting
+ * a token the server has already refused.
+ */
+export type CollabConnection = 'connected' | 'reconnecting' | 'stalled' | 'expired';
+
+/**
+ * How long a gap has to last before it is worth mentioning.
+ *
+ * y-websocket drops and remakes the socket as a matter of course — every time
+ * a token reaches its hour, at minimum — and a note that flashes once an hour
+ * teaches the reader to ignore notes. Eight seconds is longer than any healthy
+ * reconnection and shorter than a paragraph.
+ */
+const GRACE_MS = 8_000;
+
+/** Past this it is not a blip, whatever the cause. */
+const STALL_MS = 45_000;
+
 export interface CollabSession {
   room: string;
+  /** Mint a fresh token and try again now, for a reader who asks. */
+  retry: () => void;
   destroy: () => void;
 }
 
@@ -183,6 +209,7 @@ export async function attachCollab(
   doc: Y.Doc,
   room: string,
   onRefused?: () => void,
+  onConnection?: (state: CollabConnection) => void,
 ): Promise<CollabSession> {
   if (!COLLAB_DID) throw new Error('VITE_COLLAB_DID is not set.');
   const { WebsocketProvider } = await import('y-websocket');
@@ -214,15 +241,67 @@ export async function attachCollab(
    * and a reconnect that is refused is a better outcome than one that never
    * happens because minting threw.
    */
-  const refresh = () => {
-    void mintServiceAuth(COLLAB_DID, SERVICE_LXM)
-      .then((token) => {
-        provider.protocols = [AUTH_PROTOCOL, token];
+  // Starts true because we got here holding a token the server accepted; only
+  // a mint that actually fails makes it false. Otherwise a slow PDS would read
+  // as an expired sign-in.
+  let minting = true;
+  const refresh = (): Promise<void> =>
+    mintServiceAuth(COLLAB_DID, SERVICE_LXM)
+      .then((fresh) => {
+        provider.protocols = [AUTH_PROTOCOL, fresh];
+        minting = true;
       })
-      .catch(() => {});
+      .catch(() => {
+        minting = false;
+      });
+
+  /**
+   * Saying it out loud, which is the part that was missing.
+   *
+   * A session that lost the room used to look exactly like one that had it:
+   * the provider reconnected forever behind a UI with no opinion, so a tab
+   * left open overnight went on accepting edits that reached nobody. Nothing
+   * here changes what the provider does — it only makes the state legible.
+   *
+   * Reported on a delay rather than on the event, because the event is
+   * routine and the state is not.
+   */
+  let reported: CollabConnection = 'connected';
+  let graceTimer: ReturnType<typeof setTimeout> | undefined;
+  let stallTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const report = (next: CollabConnection) => {
+    if (next === reported) return;
+    reported = next;
+    onConnection?.(next);
   };
+
+  const quiet = () => {
+    clearTimeout(graceTimer);
+    clearTimeout(stallTimer);
+    graceTimer = stallTimer = undefined;
+  };
+
   provider.on('status', (event: { status: string }) => {
-    if (event.status === 'disconnected') refresh();
+    if (event.status === 'connected') {
+      quiet();
+      report('connected');
+      return;
+    }
+    if (event.status !== 'disconnected') return;
+
+    void refresh();
+    if (graceTimer) return; // Already counting; a retry loop must not restart it.
+
+    graceTimer = setTimeout(() => {
+      // `minting` is read here rather than in the catch so a failure that the
+      // old token survives never flashes an alarm: by now the reconnection has
+      // had its eight seconds to succeed and has not.
+      report(minting ? 'reconnecting' : 'expired');
+    }, GRACE_MS);
+    stallTimer = setTimeout(() => {
+      if (reported === 'reconnecting') report('stalled');
+    }, STALL_MS);
   });
 
   /**
@@ -244,6 +323,12 @@ export async function attachCollab(
 
   return {
     room,
-    destroy: () => provider.destroy(),
+    retry: () => {
+      void refresh().then(() => provider.connect());
+    },
+    destroy: () => {
+      quiet();
+      provider.destroy();
+    },
   };
 }
