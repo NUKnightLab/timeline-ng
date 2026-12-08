@@ -59,3 +59,34 @@ export function isAuthorTyping(
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
   return active instanceof HTMLElement && active.isContentEditable;
 }
+
+/**
+ * How long after a keystroke the author still counts as mid-sentence.
+ *
+ * Long enough to cover the pause between words, short enough that a reader
+ * who has stopped does not sit in front of a panel quietly refusing other
+ * people's edits.
+ */
+export const TYPING_GRACE_MS = 2_500;
+
+/**
+ * Is the author actually typing, rather than merely leaving a caret somewhere?
+ *
+ * `isAuthorTyping` answers the question about focus, which is not the same
+ * question and was the whole bug: macOS Safari does not move focus to a button
+ * when it is clicked, so a caret left in a field stays the active element
+ * indefinitely. Deferring incoming edits on that alone meant a collaborator
+ * saw nothing more until they clicked into another field — and the same hole
+ * is in every browser for anyone who stops typing without clicking away.
+ *
+ * So focus is necessary and no longer sufficient: a keystroke has to be recent
+ * too. Pure, and takes `now`, so the window is a test rather than a wait.
+ */
+export function stillTyping(
+  container: HTMLElement | null | undefined,
+  active: Element | null,
+  lastTypedAt: number,
+  now: number,
+): boolean {
+  return isAuthorTyping(container, active) && now - lastTypedAt < TYPING_GRACE_MS;
+}

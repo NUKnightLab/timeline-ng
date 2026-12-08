@@ -18,7 +18,7 @@
   import { fetchWikipediaImagePrefill } from '../lib/wikipediaPrefill.ts';
   import { fetchFlickrPrefill } from '../lib/flickrPrefill.ts';
   import { modalDialog } from '../lib/modalDialog.ts';
-  import { focusLeftContainer, isAuthorTyping } from '../lib/focusLeave.ts';
+  import { focusLeftContainer, stillTyping, TYPING_GRACE_MS } from '../lib/focusLeave.ts';
 
   interface Props {
     event: TLEvent;
@@ -587,7 +587,31 @@
    * problem. `focusLeftContainer` exists for the cases that genuinely need the
    * event, which this is not.
    */
-  const authorIsTyping = (): boolean => isAuthorTyping(rootEl, document.activeElement);
+  const authorIsTyping = (): boolean =>
+    stillTyping(rootEl, document.activeElement, lastTypedAt, Date.now());
+
+  /** When the author last actually typed, as opposed to last left a caret. */
+  let lastTypedAt = 0;
+  let resyncTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /**
+   * Pay an owed resync once the author has gone quiet, without waiting on
+   * focus to move. `focusout` still pays it sooner when they do move.
+   */
+  function scheduleFlush(): void {
+    clearTimeout(resyncTimer);
+    resyncTimer = setTimeout(() => {
+      if (!resyncPending) return;
+      if (authorIsTyping()) {
+        scheduleFlush();
+        return;
+      }
+      resyncPending = false;
+      resyncFrom(event);
+    }, TYPING_GRACE_MS);
+  }
+
+  $effect(() => () => clearTimeout(resyncTimer));
 
   /**
    * Take the document's version of this slide, unless that would type over
@@ -606,6 +630,7 @@
     lastRevision = revision;
     if (untrack(authorIsTyping)) {
       resyncPending = true;
+      untrack(scheduleFlush);
       return;
     }
     untrack(() => resyncFrom(event));
@@ -622,6 +647,7 @@
     if (!resyncPending) return;
     queueMicrotask(() => {
       if (!resyncPending || authorIsTyping()) return;
+      clearTimeout(resyncTimer);
       resyncPending = false;
       resyncFrom(event);
     });
@@ -978,7 +1004,12 @@
   </svg>
 {/snippet}
 
-<div class="editor" bind:this={rootEl} onfocusout={flushPendingResync}>
+<div
+  class="editor"
+  bind:this={rootEl}
+  onfocusout={flushPendingResync}
+  oninput={() => (lastTypedAt = Date.now())}
+>
 <div class="editor-body">
   <div class="editor-layout">
   <div class="editor-main">

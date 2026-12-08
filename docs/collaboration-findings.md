@@ -805,3 +805,43 @@ alarming one only from strong.** The cost of the two mistakes is not symmetric.
 Worth noting the first version of this state was written *to fix* the same class of
 error — an `expired` message that blamed the sign-in for every mint failure. The split
 narrowed it and kept the shape of the mistake. It took a real network drop to find that.
+
+---
+
+## Safari made a latent staleness bug reliable (2026-12-08)
+
+Found on devnet with a second browser: edits made by the owner did not reach a
+collaborator in macOS Safari until the collaborator clicked into a field. The other
+direction was fine, and Chrome was fine, which made it look like a Safari sync problem.
+
+It is not a sync problem. `EventEditor` defers an incoming resync while the author is
+typing — [P31], and necessary, since `resyncFrom` assigns every field and would
+otherwise delete half a sentence under someone's cursor. The flaw is in what counted as
+typing:
+
+```ts
+const authorIsTyping = () => isAuthorTyping(rootEl, document.activeElement)
+```
+
+That is not "is typing", it is "has a caret parked in a field", and nothing expired it.
+The only thing that paid the owed resync was `focusout` on the panel root.
+
+**Why Safari.** macOS Safari does not move focus to a button when it is clicked. So
+after typing in a field, clicking almost anywhere leaves that input as
+`document.activeElement` — no `focusout`, the debt never comes due, and incoming edits
+pile up unseen until the author clicks into another field.
+
+**Every browser has the hole**, and Safari only makes it the common case: stop typing
+anywhere, leave the caret where it is, and remote edits stop arriving, silently, reading
+as the other person having gone quiet.
+
+Fixed by making focus necessary and not sufficient — `stillTyping` also wants a
+keystroke inside `TYPING_GRACE_MS` (2.5s) — and by paying an owed resync on a timer
+rather than only on `focusout`.
+
+**What this says about the test plan.** No unit test would have found it, and neither
+would devnet with two windows of the same browser. It took two people, two browser
+engines and a real room. Worth remembering when deciding what a pilot has to cover.
+
+The better long-term shape is for `resyncFrom` to skip only the focused field instead of
+deferring the whole panel, which would make the window unnecessary. Not done here.

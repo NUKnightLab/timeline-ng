@@ -34,13 +34,24 @@ Room A started ~14:23. Eviction check due ~14:58, token boundary ~15:18.
 
 ## Room A — the ones that need the clock
 
-- [ ] **8. Idle eviction (~14:58).** Type in one window after ~35 minutes idle. Does the
+- [x] **8. Idle eviction (~14:58).** Type in one window after ~35 minutes idle. Does the
       other receive it? This is the check that failed this morning.
-- [ ] **9. Token boundary (~15:18).** Type again past the 3000-second token. Expect a
+- [x] **9. Token boundary (~15:18).** Type again past the 3000-second token. Expect a
       brief "Reconnecting" that clears, with edits still crossing. This is today's 4401
       fix in the wild.
+      *2026-12-08: both passed. 8 crossed after 32 minutes idle; 9 crossed after the
+      3000-second token, with nothing visible. The message that trips the close is
+      discarded by the room, so what carried the edit was Yjs resyncing on the new
+      socket — no loss, a moment's delay.*
 - [ ] **10. Cold start.** Close every room A tab, wait 30 minutes, reopen. Document
       intact, collaborator list and roles right?
+
+## Found off the list
+
+- [x] **Owner's edits invisible in Safari.** Found on devnet 2026-12-08 while running
+      the token-rollover loop. Not a sync fault: incoming edits were deferred while a
+      caret sat in a field, and only `focusout` paid the debt — which macOS Safari never
+      fires when you click a button. Fixed; see the findings doc.
 
 ## Not in this run
 

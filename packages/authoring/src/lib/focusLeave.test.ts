@@ -6,7 +6,12 @@
  * does without layout.
  */
 import { describe, it, expect } from 'vitest';
-import { focusLeftContainer, isAuthorTyping } from './focusLeave.ts';
+import {
+  focusLeftContainer,
+  isAuthorTyping,
+  stillTyping,
+  TYPING_GRACE_MS,
+} from './focusLeave.ts';
 
 function tree() {
   const page = document.createElement('div'); // the editor's scroll container
@@ -85,5 +90,39 @@ describe('isAuthorTyping', () => {
     const { root, find } = build('<input />');
     expect(isAuthorTyping(root, null)).toBe(false);
     expect(isAuthorTyping(null, find('input'))).toBe(false);
+  });
+});
+
+describe('stillTyping', () => {
+  function build(html: string) {
+    const root = document.createElement('div');
+    root.innerHTML = html;
+    document.body.replaceChildren(root);
+    return { root, find: (sel: string) => root.querySelector(sel) };
+  }
+
+  const NOW = 1_000_000;
+
+  it('counts a field whose author typed a moment ago', () => {
+    const { root, find } = build('<input />');
+    expect(stillTyping(root, find('input'), NOW - 200, NOW)).toBe(true);
+  });
+
+  it('stops counting once the keystrokes have stopped', () => {
+    const { root, find } = build('<input />');
+    // The Safari case: clicking a button there leaves the caret in the field,
+    // so focus alone never lapses and incoming edits were deferred for good.
+    expect(stillTyping(root, find('input'), NOW - TYPING_GRACE_MS - 1, NOW)).toBe(false);
+  });
+
+  it('does not count a caret that has never typed', () => {
+    const { root, find } = build('<input />');
+    expect(stillTyping(root, find('input'), 0, NOW)).toBe(false);
+  });
+
+  it('still needs the focus, however recent the keystroke', () => {
+    const { root, find } = build('<input /><button type="button">Go</button>');
+    expect(stillTyping(root, find('button'), NOW, NOW)).toBe(false);
+    expect(stillTyping(root, null, NOW, NOW)).toBe(false);
   });
 });
