@@ -20,5 +20,8 @@ declare namespace Cloudflare {
     SERVICE_DID: string;
     SERVICE_LXM: string;
     ALLOWED_ORIGINS: string;
+    /** Simulated by the plugin from wrangler.jsonc; the unshare tests read it
+        directly to prove the bucket is empty afterwards. */
+    MEDIA: R2Bucket;
   }
 }

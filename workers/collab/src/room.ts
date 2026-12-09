@@ -70,6 +70,16 @@ const PENDING_PREFIX = 'u:';
 const COMPACT_DELAY_MS = 10_000;
 
 /**
+ * Close code for a room the owner has stopped sharing.
+ *
+ * Application-defined, like 4401 and 4403, and distinct from both: this one
+ * is not "come back with a new token" and not "you are not a collaborator",
+ * but "there is nothing here any more". A client that retried any of them
+ * would be wrong, and each needs its own sentence.
+ */
+const UNSHARED_CODE = 4404;
+
+/**
  * The largest thing a collaborator can hand us.
  *
  * A sanity limit, not a policy: cameras produce files far larger than any
@@ -176,6 +186,7 @@ export class DraftRoom implements DurableObject {
     if (media) return this.#serveMedia(did, media[1]);
     if (url.pathname.endsWith('/collaborators')) return this.#manageCollaborators(request, did, room);
     if (url.pathname.endsWith('/leave')) return this.#leave(did, room);
+    if (url.pathname.endsWith('/unshare')) return this.#unshare(did);
 
     if (request.headers.get('Upgrade') !== 'websocket') {
       return new Response('Expected a WebSocket upgrade.', { status: 426 });
@@ -310,7 +321,12 @@ export class DraftRoom implements DurableObject {
   }
 
   /**
-   * A collaborator's media, held until the owner publishes.
+   * The room's media, held until the owner publishes.
+   *
+   * Everyone's, not just a collaborator's: in a shared draft the owner uploads
+   * here too, because a blob no record references is unreadable and an owner
+   * who uploaded to their own PDS would show everybody else a broken image.
+   * [P14] said owner-versus-collaborator; the split is shared-versus-solo.
    *
    * §4.4: in the spaces design, publishing meant fetching each collaborator's
    * blobs from *their* PDS with a delegated credential and re-uploading them.
@@ -430,6 +446,75 @@ export class DraftRoom implements DurableObject {
 
     await this.ctx.storage.put(MEMBERSHIP_KEY, asDeparted(membership));
     await this.#announceOwnerLeft(true, room);
+    return Response.json({ ok: true });
+  }
+
+  /**
+   * The owner stops sharing: the room and everything in it goes.
+   *
+   * This is the only path by which a draft's content ever leaves our servers.
+   * Promotion writes a document and a bucket's worth of media to Cloudflare
+   * and nothing expires — no lifecycle rule, no retention alarm, and `#leave`
+   * only flags a departure. Without this, "shared" meant "ours to hold
+   * indefinitely", which is not a thing the docs could honestly say.
+   *
+   * Distinct from `#leave`, which is the owner deleting *their copy* and
+   * leaving the room standing for the people in it ([P34]). This ends the
+   * room. The owner keeps their timeline — it is in their browser, and
+   * un-sharing is what makes it an ordinary local one again.
+   *
+   * Order is the whole of it:
+   *
+   * 1. **Sockets first**, so nobody is still writing into a room being torn
+   *    down. A close is not a promise that nothing more arrives, but it stops
+   *    the normal case, and the storage goes before the next message could be
+   *    persisted anyway.
+   * 2. **The alarm next.** `alarm()` serializes the in-memory document back
+   *    into storage; a compaction left scheduled across a `deleteAll` would
+   *    rewrite the document we just deleted. The cached copy goes with it, so
+   *    an alarm that somehow still runs has nothing to write.
+   * 3. **Media**, which `deleteAll` does not touch: R2 is a different service
+   *    and storage knows nothing about it. Deleting it after the rows would
+   *    risk orphaning it if this throws halfway, so it goes first.
+   * 4. **Storage last**, membership included, which is what makes the room
+   *    unpromoted again: `capabilitiesFor(null, …)` grants nothing, so a
+   *    socket arriving after this is refused like any other unpromoted draft.
+   */
+  async #unshare(did: string): Promise<Response> {
+    const membership = await this.#membership();
+    // Idempotent for the owner of a room already gone: a retried request, or
+    // a second tab, should not read as an error the client has to explain.
+    if (!membership) return Response.json({ ok: true });
+    if (did !== membership.owner) {
+      return new Response('Only the owner may stop sharing a draft.', { status: 403 });
+    }
+
+    for (const socket of this.ctx.getWebSockets()) {
+      // 4404, not 4403: "there is no room any more" is a different thing from
+      // "you are not allowed in this one", and the editor says something
+      // different for each. Both are permanent, and neither is retried.
+      socket.close(UNSHARED_CODE, 'this draft is no longer shared');
+    }
+
+    await this.ctx.storage.deleteAlarm();
+    this.#cached = null;
+
+    const bucket = this.env.MEDIA;
+    if (bucket) {
+      const prefix = `${this.ctx.id.toString()}/`;
+      // Listing is paged, and a room with a lot of media has more than one
+      // page. Stopping at the first would leave the rest behind for good,
+      // since the key naming them is about to be the only record they existed.
+      let cursor: string | undefined;
+      for (;;) {
+        const listed = await bucket.list({ prefix, cursor });
+        if (listed.objects.length) await bucket.delete(listed.objects.map((o) => o.key));
+        if (!listed.truncated) break;
+        cursor = listed.cursor;
+      }
+    }
+
+    await this.ctx.storage.deleteAll();
     return Response.json({ ok: true });
   }
 

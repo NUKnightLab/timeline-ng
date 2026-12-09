@@ -153,6 +153,19 @@ const ROOM_KEY = 'tl-collab-room';
 /** The close code the room uses for "you are not on this list any more". */
 const REFUSED_CODE = 4403;
 
+/**
+ * The room the owner has stopped sharing.
+ *
+ * Permanent in the same way 4403 is, and told apart from it because the
+ * editor has two different things to say. "You were removed" invites asking
+ * to be added back; "it is not shared any more" does not, and offering that
+ * hope would be a small cruelty.
+ */
+const UNSHARED_CODE = 4404;
+
+/** Why a room will not have us back. */
+export type Refusal = 'removed' | 'unshared';
+
 
 export function collabRoom(search = window.location.search): string | null {
   if (!COLLAB_URL) return null;
@@ -229,7 +242,7 @@ export function forgetCollabRoom(): void {
 export async function attachCollab(
   doc: Y.Doc,
   room: string,
-  onRefused?: () => void,
+  onRefused?: (why: Refusal) => void,
   onConnection?: (state: CollabConnection) => void,
 ): Promise<CollabSession> {
   if (!COLLAB_DID) throw new Error('VITE_COLLAB_DID is not set.');
@@ -264,7 +277,7 @@ export async function attachCollab(
      * retry is the entire repair. Early attempts may still present the stale
      * token if the mint has not landed yet; the backoff outlasts that.
      */
-    shouldReconnect: (event) => event.code !== REFUSED_CODE,
+    shouldReconnect: (event) => event.code !== REFUSED_CODE && event.code !== UNSHARED_CODE,
   });
 
   /**
@@ -382,7 +395,8 @@ export async function attachCollab(
    * fresh join has to be read from the membership request instead.
    */
   provider.on('connection-close', (event: CloseEvent | null) => {
-    if (event?.code === REFUSED_CODE) onRefused?.();
+    if (event?.code === REFUSED_CODE) onRefused?.('removed');
+    else if (event?.code === UNSHARED_CODE) onRefused?.('unshared');
   });
 
   /**

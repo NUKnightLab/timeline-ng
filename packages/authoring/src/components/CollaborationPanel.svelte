@@ -33,10 +33,12 @@
     /** The link that gets an invited person into this room, once promoted. */
     inviteUrl?: string | null;
     onpromoted: (collabId: string, owner: string) => void;
+    /** The owner ending the room. Absent for anyone who is not the owner. */
+    onunshare?: () => Promise<void>;
     oncollaborators: (collaborators: Record<string, Role>) => void;
   }
 
-  let { collabId, collaborators, ownerLeft = false, owner = null, canInvite = false, inviteUrl = null, onpromoted, oncollaborators }: Props = $props();
+  let { collabId, collaborators, ownerLeft = false, owner = null, canInvite = false, inviteUrl = null, onpromoted, onunshare, oncollaborators }: Props = $props();
 
   const auth = $derived(getAuthState());
   const signedIn = $derived(auth.status === 'signed-in');
@@ -131,6 +133,23 @@
       busy = false;
     }
   }
+
+  /**
+   * Armed before it fires, rather than a browser `confirm()`.
+   *
+   * Un-sharing deletes other people's work off a server and cannot be undone,
+   * so it needs a deliberate second action. It needs the *consequences* beside
+   * it even more, and a native confirm cannot carry four lines of them — which
+   * is the part a reader actually needs, since "stop sharing" sounds reversible
+   * and is not.
+   */
+  let armed = $state(false);
+
+  const stopSharing = () =>
+    run(async () => {
+      await onunshare?.();
+      armed = false;
+    });
 
   const share = () =>
     run(async () => {
@@ -273,6 +292,35 @@
       </button>
     </div>
     {/if}
+    {#if canInvite && onunshare}
+      <div class="collab__danger">
+        {#if armed}
+          <p class="collab__intro collab__intro--quiet">
+            Stopping deletes the shared copy and everything in it from our
+            servers, and cuts everyone you invited off from it. What they
+            already have stays in their browser — this ends the sharing, it
+            does not recall the copies. Images and audio added since you
+            shared this — yours as much as anybody else's — live only in the
+            shared copy until you publish, so they are deleted too. Publish
+            first if you want to keep them. Your own copy of the timeline
+            stays here.
+          </p>
+          <div class="collab__danger-row">
+            <button class="collab__btn collab__btn--danger" onclick={stopSharing} disabled={busy}>
+              {busy ? 'Stopping…' : 'Yes, stop sharing'}
+            </button>
+            <button class="collab__remove" onclick={() => (armed = false)} disabled={busy}>
+              Cancel
+            </button>
+          </div>
+        {:else}
+          <button class="collab__remove" onclick={() => (armed = true)} disabled={busy}>
+            Stop sharing this timeline
+          </button>
+        {/if}
+      </div>
+    {/if}
+
     {#if inviteUrl && canInvite && linkUsable}
       <!--
         Inviting someone grants them access; it does not tell them. There is no
@@ -423,6 +471,33 @@
   .collab__btn--go:hover:not(:disabled) { background: #387f49; color: #fff; border-color: #387f49; }
 
   .collab__btn--wide { align-self: flex-start; padding: 0.3rem 0.8rem; }
+
+  /* Set apart from the roster above it by a rule rather than by colour: the
+     control is quiet until it is armed, and a red button sitting in the sheet
+     unprompted reads as a warning about something already wrong. */
+  .collab__danger {
+    margin-top: 1rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid #333;
+  }
+
+  .collab__danger-row {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+  }
+
+  .collab__btn--danger {
+    border-color: #7f2f2f;
+    background: #7f2f2f;
+    color: #fff;
+  }
+
+  .collab__btn--danger:hover:not(:disabled) {
+    background: #8f3737;
+    border-color: #8f3737;
+    color: #fff;
+  }
 
   .collab__btn:disabled { opacity: 0.5; cursor: not-allowed; }
 

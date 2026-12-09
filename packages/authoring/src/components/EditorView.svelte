@@ -8,7 +8,7 @@
   import { setHistoryHandler } from '../lib/historyBus.ts';
   import type { HistoryDirection } from '../lib/historyBus.ts';
   import type { HistoryTarget } from '../lib/historyTarget.ts';
-  import type { CollabConnection } from '../lib/collabSession.ts';
+  import type { CollabConnection, Refusal } from '../lib/collabSession.ts';
 
   import EventList from './EventList.svelte';
   import EventEditor from './EventEditor.svelte';
@@ -52,6 +52,10 @@
     collabError?: string | null;
     /** The room refused us — not a connection to wait on. */
     collabRefused?: boolean;
+    /** Which refusal it was, which decides what the note says. */
+    collabRefusal?: Refusal;
+    /** The owner ending the room. Absent for anyone who is not the owner. */
+    onunshare?: () => Promise<void>;
     /** What the socket is doing — see `CollabConnection` in collabSession.ts. */
     collabConnection?: CollabConnection;
     /** Mint a fresh token and try the room again, for a reader who asks. */
@@ -143,7 +147,7 @@
 
   let {
     timelineTitle, titleEvent, entries, selectedId, selectedEvent, isEditingTitle,
-    timeline, atUri, pdsClean, publishStatus, publishTone = 'ok', syncNote = null, syncTone = 'info', collabError = null, collabRefused = false, collabConnection = 'connected', onreconnect, collabCanWrite = null, collabNeedsAuth = false, onreauthorize,
+    timeline, atUri, pdsClean, publishStatus, publishTone = 'ok', syncNote = null, syncTone = 'info', collabError = null, collabRefused = false, collabRefusal = 'removed', onunshare, collabConnection = 'connected', onreconnect, collabCanWrite = null, collabNeedsAuth = false, onreauthorize,
     collabEnabled = false, collabId = null, collaborators = {}, collabOwner = null, collabOwnerLeft = false, mediaRoom = null, canInvite = false, collabInviteUrl = null, onpromoted, oncollaborators, ondismissnote, onforkdeleted,
     onreviewincoming = null,
     forkCount = 0, settledForkCount = 0, onreviewfork, onforgetsettledforks,
@@ -837,13 +841,27 @@
       wait for something that is not coming.
     -->
     <div class="collab-note collab-note--refused" role="alert">
-      <span>
-        You have been removed from this timeline. The copy on screen is yours,
-        but it reaches nobody else now and only its owner can publish it. If
-        the removal was not meant, ask them to add you back: this timeline
-        stays in your list, and opening it again once you are re-added
-        reconnects it.
-      </span>
+      {#if collabRefusal === 'unshared'}
+        <!--
+          Deliberately not "you have been removed": nobody singled this reader
+          out, and the room is gone rather than closed to them. Telling them to
+          ask for access back would send them to ask for something that no
+          longer exists.
+        -->
+        <span>
+          This timeline is no longer shared. The copy on screen is yours to keep,
+          but it reaches nobody else now and the shared version has been deleted.
+          Images anyone added that were never published may no longer load.
+        </span>
+      {:else}
+        <span>
+          You have been removed from this timeline. The copy on screen is yours,
+          but it reaches nobody else now and only its owner can publish it. If
+          the removal was not meant, ask them to add you back: this timeline
+          stays in your list, and opening it again once you are re-added
+          reconnects it.
+        </span>
+      {/if}
     </div>
   {:else if collabError}
     <div class="collab-note" role="alert">
@@ -1022,6 +1040,7 @@
         {canInvite}
         inviteUrl={collabInviteUrl}
         onpromoted={(id, owner) => { onpromoted?.(id, owner); }}
+        {onunshare}
         oncollaborators={(next) => { oncollaborators?.(next); }}
       />
     </div>

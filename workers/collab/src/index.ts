@@ -103,7 +103,7 @@ export default {
     // room answers. The list is exhaustive on purpose — a path the room
     // handles but this does not reach it is a 404 from the wrong place, which
     // reads as the room being gone.
-    const match = /^\/draft\/([A-Za-z0-9_-]{1,128})(\/promote|\/collaborators|\/membership|\/leave|\/media|\/media\/[a-z2-7]+)?$/.exec(url.pathname);
+    const match = /^\/draft\/([A-Za-z0-9_-]{1,128})(\/promote|\/collaborators|\/membership|\/leave|\/unshare|\/media|\/media\/[a-z2-7]+)?$/.exec(url.pathname);
     if (!match) return new Response('Not found.', { status: 404 });
     const isSocket = !match[2];
     if (isSocket && request.headers.get('Upgrade') !== 'websocket') {

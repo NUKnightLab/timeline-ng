@@ -182,6 +182,20 @@ export async function leaveRoom(collabId: string): Promise<void> {
   if (!response.ok) await refuse(response);
 }
 
+/**
+ * Stop sharing: the owner ends the room and everything in it.
+ *
+ * The counterpart to `promote`, and the only way a draft's content ever
+ * leaves our servers — nothing there expires on its own. Unlike `leaveRoom`,
+ * whose failure callers deliberately ignore, this one is reported: an author
+ * who asked for their data to be deleted and was told nothing would have no
+ * reason to doubt it had been.
+ */
+export async function unshare(collabId: string): Promise<void> {
+  const response = await authorized(`/draft/${collabId}/unshare`);
+  if (!response.ok) await refuse(response);
+}
+
 export interface Promotion {
   owner: string;
   /** True when this call created it, false when it was already ours. */

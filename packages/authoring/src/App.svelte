@@ -6,15 +6,15 @@
   import { initAuth, signIn } from './lib/atproto.svelte.ts';
   import { generatePoster } from './lib/poster.ts';
   import CollabInviteView from './components/CollabInviteView.svelte';
-  import { collabRoom, attachCollab, forgetCollabRoom, CollabUnavailable, type CollabSession, type CollabConnection } from './lib/collabSession.ts';
-  import { CollabRequestFailed, leaveRoom, membership } from './lib/collabApi.ts';
+  import { collabRoom, attachCollab, forgetCollabRoom, CollabUnavailable, type CollabSession, type CollabConnection, type Refusal } from './lib/collabSession.ts';
+  import { CollabRequestFailed, leaveRoom, membership, unshare } from './lib/collabApi.ts';
   import { collabAvailable, membership as fetchMembership } from './lib/collabApi.ts';
   import { liftRoomMediaIntoRepo } from './lib/mediaUpload.svelte.ts';
   import { getCurrentDid, handleForDid, recordExists } from './lib/atproto.svelte.ts';
   import { readRoomState } from './lib/roomState.ts';
   import { listDrafts, newDocId, noteDraft, forgetDraft, forgetDraftWithForks, persistDoc, readDraftTimeline,
     removeDraftEntries, restoreDraftEntries, commitDraftDeletions, sweepPendingDeletions,
-    detachDraftFromRoom } from './lib/localStore.ts';
+    detachDraftFromRoom, stopSharingDraft } from './lib/localStore.ts';
   import type { DraftSummary } from './lib/localStore.ts';
   import { applyPull, applyPullField, declinePull, declinePullField, incomingList, outstanding, pullList } from './lib/pullList.ts';
   import { ownerOf } from './lib/timelineRows.ts';
@@ -89,6 +89,8 @@
    * obvious reading is the wrong one.
    */
   let collabRefused = $state(false);
+  /** Which refusal, once there is one: the editor says a different thing for each. */
+  let collabRefusal = $state<Refusal>('removed');
   /**
    * A connection state asked for by hand, for looking at the notes.
    *
@@ -373,8 +375,8 @@
    * closed and another opened, and acting on it then would put a note about
    * somewhere else on screen.
    */
-  function refusalFor(gen: number): () => void {
-    return () => { if (gen === collabGeneration) refuseRoom(); };
+  function refusalFor(gen: number): (why: Refusal) => void {
+    return (why) => { if (gen === collabGeneration) refuseRoom(why); };
   }
 
   /** Guarded the same way: a stale session must not narrate the live one. */
@@ -385,8 +387,9 @@
     };
   }
 
-  function refuseRoom(): void {
+  function refuseRoom(why: Refusal = 'removed'): void {
     collabRefused = true;
+    collabRefusal = why;
     collab?.destroy();
     collab = null;
     forgetCollabRoom();
@@ -1598,6 +1601,55 @@
     void owner;
   }
 
+  /**
+   * Stop sharing: the undo of promotion, as far as one is possible.
+   *
+   * The server call goes first and nothing local changes if it fails. The
+   * opposite order would be worse than useless — an author told their draft
+   * was no longer shared, with the room still standing and their collaborators
+   * still in it, is worse off than one told it did not work.
+   *
+   * What survives is the timeline itself: it is in this browser, and
+   * everything the room held has already been merged into it. What does not
+   * survive is media nobody has published yet — anybody's, this account's
+   * included, since in a shared draft every upload goes to the room — which
+   * lives only there. The sheet says so before asking.
+   */
+  async function handleUnshare(): Promise<void> {
+    const room = collabId;
+    const id = docId;
+    if (!room || !id) return;
+    await unshare(room);
+
+    collab?.destroy();
+    collab = null;
+    forgetCollabRoom();
+    collabId = null;
+    collaborators = {};
+    collabIsOwner = null;
+    collabOwner = null;
+    collabOwnerLeft = false;
+    collabCanWrite = null;
+    collabError = null;
+    collabNeedsAuth = false;
+    membershipReady = null;
+    collabConnection = forcedCollabState() ?? 'connected';
+    // Every wholesale assignment of this state bumps, so a reply to the room
+    // we just left cannot narrate the solo draft that replaced it.
+    collabGeneration += 1;
+
+    // The stamp the room wrote about itself. Left in place it would travel
+    // with the document — into an export, into a fork — describing a room
+    // that no longer exists.
+    tldoc.doc.getMap('room').clear();
+    stopSharingDraft(id);
+    mediaFrom = null;
+    drafts = listDrafts();
+
+    syncTone = 'info';
+    syncNote = 'This timeline is yours alone again. Nobody else can reach it, and the shared copy has been deleted from our servers.';
+  }
+
   async function handleSignOut() {
     // No confirmation about losing work any more: drafts persist locally on
     // their own and are listed on the home screen, so signing out costs the
@@ -2069,6 +2121,8 @@
   <EditorView
     {collabError}
     {collabRefused}
+    {collabRefusal}
+    onunshare={handleUnshare}
     {collabConnection}
     onreconnect={() => collab?.retry()}
     {collabCanWrite}

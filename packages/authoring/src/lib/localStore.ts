@@ -220,6 +220,29 @@ export function detachDraftFromRoom(id: string): void {
   writeIndex(index.map((d) => (d.id === id ? detached : d)));
 }
 
+/**
+ * The owner stops sharing: the room goes, the record bookkeeping stays.
+ *
+ * The near-twin of `detachDraftFromRoom`, and the difference is whose repo
+ * the record is in. A collaborator forking a departed owner's draft is
+ * leaving somebody else's record behind, so `atUri` and its companions have
+ * to go. An owner un-sharing their own timeline still owns whatever they
+ * published; dropping `atUri` here would orphan their own record and make
+ * the next publish write a second one.
+ *
+ * No `mediaFrom` either, deliberately. That field names a room to fetch media
+ * from, and un-sharing deletes the room's media along with everything else —
+ * pointing at it would describe somewhere there is nothing to fetch.
+ */
+export function stopSharingDraft(id: string): void {
+  const index = readIndex();
+  const entry = index.find((d) => d.id === id);
+  if (!entry) return;
+  const { collabId, ...kept } = entry;
+  void collabId;
+  writeIndex(index.map((d) => (d.id === id ? ({ ...kept } as DraftSummary) : d)));
+}
+
 /** The document itself, with no opinion about the index. */
 async function dropDatabase(id: string): Promise<void> {
   await new Promise<void>((resolve) => {

@@ -891,3 +891,73 @@ measured.
 PDS has no blob support. A collaborator needs none — their media goes to the
 room's R2 and the owner's publish is what re-uploads it — so `pds.rip` is fine
 on the collaborator side and unknown on the owner side.
+
+## Shared meant "ours indefinitely" (2026-12-09)
+
+Writing the user-facing collaboration page turned up the gap, which is a point
+in favour of writing user documentation before shipping rather than after: the
+sentence that would not go down honestly was about retention.
+
+Nothing in the worker expired anything. No R2 lifecycle rule, no retention
+alarm — the only alarm is compaction, which merges pending updates and never
+deletes a document. `#leave`, the closest thing to a departure, records that
+the owner has gone and leaves the room serving. So promotion was a one-way
+door: a draft's content and every file uploaded to it stayed on our servers
+for good, and no sequence of actions available to an author removed them.
+
+Our own About Atmosphere page meanwhile told people "Knight Lab does not store
+your timeline data, your uploaded media, or your credentials." True of a solo
+timeline, false of a shared one, and the feature making it false was the one
+about to ship.
+
+`#unshare` is the fix: owner-only, closes every socket with 4404, deletes the
+room's media from R2, cancels the compaction alarm, and deletes all storage —
+which also makes the room unpromoted, so anyone arriving afterwards is refused
+like any other unpromoted draft.
+
+**Order is the substance of it.** The alarm has to go before the storage, and
+the cached document with it: `alarm()` serializes the in-memory document back
+into storage, so a compaction left scheduled across a `deleteAll` would write
+the document out again, leaving a room nobody can reach holding everything it
+held before. The media has to go before the storage too, since `deleteAll`
+knows nothing about R2 and a throw halfway through would otherwise orphan the
+bytes with nothing left to name them.
+
+**What it cost the author, and what it saves them.** Un-sharing destroys media
+nobody has published yet, because until publish those bytes exist only in the
+room. That is everyone's media, the owner's included: the split is shared
+versus solo, not owner versus collaborator, since a blob no record references
+is unreadable and an owner uploading to their own PDS mid-collaboration would
+show everybody else a broken image. The confirmation says so and tells them to
+publish first. Lifting the media into the owner's repo automatically would be
+better and is not obviously correct — an unreferenced blob on a PDS is garbage
+collected, so lifting without publishing may not keep anything — so it is left
+as a decision the author makes with the facts in front of them.
+
+## Nothing collects orphaned room media (2026-12-09, open)
+
+Noticed while writing the un-sharing docs, and not fixed.
+
+Media uploaded to a room is written to R2 under the room's prefix and is never
+deleted except by `#unshare`. Publishing does not delete it, and should not:
+`liftRoomMediaIntoRepo` copies the bytes into the owner's PDS while the shared
+draft goes on referencing the room's copy, so a purge at publish would blank
+out images for everyone still editing. Publishing is not an ending.
+
+The gap is **orphans**. Upload an image, then delete the slide or swap the
+picture, and the bytes stay under the room's prefix with nothing referencing
+them. Nothing sweeps by reference, so a room worked on for months accumulates
+every image anyone ever tried. It is invisible from the app, unbounded, and
+the kind of thing discovered from a bill.
+
+A sweep is not hard in principle: `referencedCids()` already walks a timeline
+for exactly this, and the compaction alarm is a natural place to run one —
+delete objects under the room's prefix that the document no longer names. The
+care is around undo. An image whose slide was deleted thirty seconds ago may
+be about to come back, so a sweep that deletes the moment a reference
+disappears turns undo into a broken image. It wants a grace period, which
+means remembering when a CID was last referenced rather than only whether it
+is referenced now.
+
+Not urgent while nothing is in production, which is why it is written down
+rather than built.
