@@ -298,14 +298,13 @@ importers:
         version: 3.2.4(@types/node@26.1.0)(happy-dom@20.14.0)(jsdom@30.0.1(@noble/hashes@2.4.0))
 
   packages/tile:
-    dependencies:
+    devDependencies:
       '@knight-lab/timeline-ng':
         specifier: workspace:*
         version: link:../player
       '@knight-lab/timeline-ng-core':
         specifier: workspace:*
         version: link:../core
-    devDependencies:
       '@sveltejs/vite-plugin-svelte':
         specifier: ^5.0.0
         version: 5.1.1(svelte@5.55.4)(vite@6.4.2(@types/node@26.1.0))

@@ -1,14 +1,52 @@
 # @timeline-ng/tile
 
-Builds a timeline into a [webtile](https://webtil.es/llms.txt) source directory.
+Turns a `timeline.json` into a [webtile](https://webtil.es/llms.txt) source directory. Needs only
+Node 18+.
 
 ```sh
-pnpm --filter @timeline-ng/tile build:tile <timeline.json> <outDir>
-pnpm --filter @timeline-ng/tile build          # samples/hello.json → dist/
+npx @knight-lab/timeline-ng-tile timeline.json [outDir] [--no-bundle-images] [--heading-font NAME] [--body-font NAME] [--css theme.css]
 ```
 
-Preview the output in [Blastile](https://make.webtil.es/) ("Watch tile dir…"), then publish with
-`atile publish -s <outDir>`.
+`outDir` defaults to `<timeline>-tile`. The build needs the network (fonts, images, link-card lookups). Then preview it in [Blastile](https://make.webtil.es/)
+("Watch tile dir…") and publish with [`atile`](https://webtil.es/llms.txt):
+
+```sh
+npx -p @dasl/tiles atile login
+npx -p @dasl/tiles atile publish -s timeline-tile
+```
+
+## Working on this package
+
+`pnpm build` prebuilds the player into `template/` and writes `lib/fonts.json` (both gitignored),
+which is why the published CLI needs no bundler and is only ~80 KB. After changing the player, core, or `src/`, rebuild the template; then
+`pnpm sample` builds `samples/hello.json` into `dist/`.
+
+## How it works
+
+**Fonts** are downloaded at build time, not shipped:
+
+- The timeline's `fontPairing` is fetched slice by slice from the URLs pinned in the repo's font
+  manifest, each checked against its SHA-256 (a mismatch stops the build). `@font-face` rules keep
+  their `unicode-range`, so a viewer loads only the scripts the text uses.
+- `--heading-font` / `--body-font` take any [Google Fonts](https://fonts.google.com/) family. All its
+  slices (every script) are downloaded, so a family with many scripts adds many files; mind your PDS's
+  record size limit. These override the pairing's tokens with an `!important` rule, because the player
+  sets its pairing inline. They are not hash-pinned. If both are given the pairing's fonts are skipped.
+  The fallback stacks are Georgia/serif for headings and Helvetica/sans-serif for body.
+
+**Custom CSS** (`--css theme.css`, for people comfortable writing it). The stylesheet is linked last, so
+it follows the player's own. Theme with the player's `--tl-*` tokens (see
+`packages/player/src/styles/base.css`); the example in `apps/example-custom-theme` shows the pattern.
+Remote references are downloaded into the tile and rewritten: `@import` of a Google Fonts stylesheet
+is inlined and its font files saved, `url(https://…)` fonts go to `fonts/`, images to `media/`
+(3 MB cap). A reference that can't be fetched is an error, and the failed build removes its output
+directory. Two gotchas:
+
+- The player sets its font pairing as inline custom properties on `.tl-player`, so a rule that
+  sets `--tl-font-heading`, `--tl-font-body`, `--tl-body-size`, `--tl-headline-size` or
+  `--tl-headline-weight` needs `!important` to win. The build warns when it sees one without.
+- The player also sets `data-tl-theme` on `.tl-player` itself, so light/dark overrides must target that
+  element (or a descendant), not an ancestor.
 
 A tile can make no network request at runtime, so the timeline is shipped as `/data.json` and
 fonts are copied in from `packages/embed/public/fonts`. The script fails if the HTML or CSS names a

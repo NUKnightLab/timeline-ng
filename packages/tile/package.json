@@ -1,18 +1,38 @@
 {
-  "name": "@timeline-ng/tile",
+  "name": "@knight-lab/timeline-ng-tile",
   "version": "0.1.0",
-  "private": true,
+  "description": "Turn a timeline.json into a self-contained webtile (an atproto-publishable web app)",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/NUKnightLab/timeline-ng.git",
+    "directory": "packages/tile"
+  },
+  "homepage": "https://github.com/NUKnightLab/timeline-ng#readme",
+  "bugs": "https://github.com/NUKnightLab/timeline-ng/issues",
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
+  "bin": {
+    "timeline-ng-tile": "./bin/timeline-ng-tile.mjs"
+  },
+  "files": [
+    "bin",
+    "lib",
+    "template"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
-    "build": "node scripts/build-tile.mjs samples/hello.json dist",
-    "build:tile": "node scripts/build-tile.mjs",
+    "build": "node scripts/build-template.mjs",
+    "sample": "node bin/timeline-ng-tile.mjs samples/hello.json dist",
     "typecheck": "svelte-check --tsconfig ./tsconfig.json && tsc --noEmit"
   },
-  "dependencies": {
-    "@knight-lab/timeline-ng-core": "workspace:*",
-    "@knight-lab/timeline-ng": "workspace:*"
-  },
   "devDependencies": {
+    "@knight-lab/timeline-ng": "workspace:*",
+    "@knight-lab/timeline-ng-core": "workspace:*",
     "@sveltejs/vite-plugin-svelte": "^5.0.0",
     "svelte": "^5.0.0",
     "svelte-check": "^4.0.0",
