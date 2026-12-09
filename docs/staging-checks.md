@@ -22,11 +22,12 @@ Room A started ~14:23. Eviction check due ~14:58, token boundary ~15:18.
       plan, not the Workers plan, and is 100 MB on Free and Pro — so 10.8 MB was never
       near it. Over the limit is a 413. Reaching it needs ~100 MB, and with no size
       guard and no progress that would be a very long wait ending in a silent failure.*
-- [ ] **6. Network drop.** *2026-12-08: FAILED. Wifi off gave "your sign-in needs
+- [x] **6. Network drop.** *2026-12-08: FAILED. Wifi off gave "your sign-in needs
       renewing" — `navigator.onLine` was still true, so the alarming branch won.
       Rewritten to need a 401/403 from the PDS before it says that; everything else,
       a thrown fetch included, is now `unreachable`. Re-run after the next deploy.*
-      *2026-12-09: the fix is on staging (`index-CUvPJeVm.js`). Ready to re-run.*
+      *2026-12-09: PASSED on staging (`index-CUvPJeVm.js`). The offline note is the
+      grey one now, and it clears on its own when the network returns.*
       Wifi off mid-edit for a minute, then back. Expect the grey "Can't reach the
       server right now" note with no button, clearing by itself on return, and the
       offline edits merging rather than diverging.
