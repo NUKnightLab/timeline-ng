@@ -17,13 +17,13 @@ import type { TLEvent, TLSettings, TLTimeline } from '@knight-lab/timeline-ng-co
 import {
   addSlide, createDoc, docToTimeline, enclosingFragment, hasTitleSlide, listSlides,
   loadTimeline, locateFragment, readMeta, readSettings, readSlide, removeSlide,
-  overwriteSlide, setMirror, settingsMap, slidesMap, titleMap, writeMeta, writeSlide,
+  overwriteSlide, setMirror, settingsMap, slidesMap, titleMap, writeDerivedTitle, writeMeta, writeSlide,
 } from './doc.ts';
 import { sameValue } from './doc.ts';
 import type { DocMeta, SlideEntry } from './doc.ts';
 import { RICH_TEXT_FIELDS } from './doc.ts';
 import type { RichTextField } from './doc.ts';
-import { fragmentToHtml, schemaFor } from './richtext.ts';
+import { fragmentToHtml, normalizeHtml, rebuildFragmentFromHtml, schemaFor } from './richtext.ts';
 import { metaMap } from './doc.ts';
 import { targetFor } from './historyTarget.ts';
 import type { ChangedParentTypes, HistoryTarget } from './historyTarget.ts';
@@ -61,6 +61,24 @@ const BOOKKEEPING_ORIGIN = Symbol('bookkeeping');
  */
 const DERIVED_ORIGIN = Symbol('derived');
 
+/**
+ * Everything this browser's own author does, by origin.
+ *
+ * Used to tell "I typed that" from "that appeared" — see `foreignVersion`.
+ * It is deliberately a list of what is *ours* rather than a test for what is
+ * remote: a provider's origin is its own instance, so there is nothing stable
+ * to match on, and a new local origin that someone forgets to add here shows
+ * up as a harmless extra resync rather than a missed one.
+ */
+const LOCAL_ORIGINS: ReadonlySet<unknown> = new Set<unknown>([
+  USER_ORIGIN,
+  LOAD_ORIGIN,
+  BOOKKEEPING_ORIGIN,
+  DERIVED_ORIGIN,
+  MIRROR_ORIGIN,
+  ySyncPluginKey,
+]);
+
 /** Stack item meta key holding the HistoryTarget recorded when a change was captured. */
 const TARGET = 'target';
 
@@ -97,23 +115,91 @@ export class TimelineDoc {
   #canUndo = $state(false);
   #canRedo = $state(false);
 
-  /** Fragments whose HTML mirror is out of date. */
-  #staleMirrors = new Set<Y.XmlFragment>();
-  #mirrorScheduled = false;
+  /**
+   * Serialized HTML per fragment, dropped the moment that fragment changes.
+   *
+   * This is the whole of the performance story for reading prose from the
+   * fragment rather than from the mirror: a `#sync()` after one keystroke
+   * re-serializes the one field that was typed into and takes every other
+   * field off the cache. Weak, because a fragment outlives this map only when
+   * its slide has been deleted, and then neither should be kept alive.
+   */
+  #proseCache = new WeakMap<Y.XmlFragment, string>();
 
-  #onUpdate = () => this.#sync();
+  /**
+   * Fragments whose mirror has been read against them and found to agree.
+   *
+   * `#dirtyProse` only knows about edits this document watched happen. Prose
+   * typed before it joined the room is in the fragment and not in the mirror,
+   * and nothing marks it — so a peer arriving mid-session would read a mirror
+   * last written at the previous publish and show prose that had since been
+   * rewritten. Checking costs one serialization per field, once.
+   */
+  #proseAgrees = new WeakSet<Y.XmlFragment>();
 
+  /**
+   * Fragments edited since the last `flushMirrors`, and so no longer described
+   * by their mirror.
+   *
+   * Reading needs this, not just writing. A fragment that nobody has touched
+   * is still exactly the HTML it was seeded from, and serializing it anyway
+   * would round-trip it through ProseMirror — turning a headline stored as
+   * `First` into `<p>First</p>` on a slide no one edited. That is not a
+   * cosmetic difference: the snapshot is compared by value against the
+   * published record to decide whether the document is dirty, and against
+   * incoming changes to decide whether a row is still outstanding. So prose
+   * comes from the mirror until there is a reason for it not to.
+   */
+  #dirtyProse = new Set<Y.XmlFragment>();
+
+  /**
+   * Bumped whenever the document changes other than by this author's typing.
+   *
+   * The snapshot below is reactive, so anything rendered from it — the slide
+   * list, the timeline — already follows along. What does not is `EventEditor`,
+   * whose fields are copies taken when it mounts; this is what tells it to
+   * re-read. See docs/phase2-plan.md [P31].
+   *
+   * Undo counts, and that is not a special case: the UndoManager applies its
+   * changes under its own origin, so "someone else edited this" and "you undid
+   * something off-screen" are the same event to a field that is holding a stale
+   * copy. One counter covers both.
+   */
+  #foreignVersion = $state(0);
+  get foreignVersion(): number {
+    return this.#foreignVersion;
+  }
+
+  #onUpdate = (_update: Uint8Array, origin: unknown) => {
+    if (!LOCAL_ORIGINS.has(origin)) this.#foreignVersion += 1;
+    this.#sync();
+  };
+
+  /**
+   * Drop the cached HTML of every fragment this transaction touched.
+   *
+   * Yjs emits `afterTransaction` *before* `update` — verified, not assumed —
+   * and `#onUpdate` is what rebuilds the snapshot. So invalidating here means
+   * the snapshot is never built from prose that has already changed. The
+   * microtask this replaces could not promise that: it wrote the mirror one
+   * tick *after* the snapshot had been rebuilt from the old value, which is
+   * why a remote edit could land as a blank field for a frame.
+   *
+   * Only the fragments that actually changed, which is the point: a whole-
+   * document pass would serialize every field on the timeline per keystroke.
+   */
   #onAfterTransaction = (tr: Y.Transaction) => {
     if (tr.origin === MIRROR_ORIGIN) return;
     for (const type of tr.changed.keys()) {
       const fragment = enclosingFragment(type);
-      if (fragment) this.#staleMirrors.add(fragment);
-    }
-    // Only the fragments that actually changed, which is the point: a whole-
-    // document pass would serialize every field on the timeline per keystroke.
-    if (this.#staleMirrors.size > 0 && !this.#mirrorScheduled) {
-      this.#mirrorScheduled = true;
-      queueMicrotask(() => this.flushMirrors());
+      // A change that is not inside a fragment can still have brought
+      // fragments with it: an initial sync arrives as changes to the maps,
+      // with every fragment underneath them new rather than modified. So
+      // what is dropped here is the *conclusion* that a mirror agrees, not
+      // the cached HTML — the next read checks again.
+      if (!fragment) { this.#proseAgrees = new WeakSet(); continue; }
+      this.#dirtyProse.add(fragment);
+      this.#proseCache.delete(fragment);
     }
   };
 
@@ -157,26 +243,73 @@ export class TimelineDoc {
     this.doc.destroy();
   }
 
+  /**
+   * The live HTML of one fragment-backed field, cached until it changes.
+   *
+   * An arrow property rather than a method so it can be handed to `readSlide`
+   * as a plain function without binding games.
+   */
+  #prose = (slide: Y.Map<unknown>, field: RichTextField): string => {
+    const fragment = slide.get(field.fragmentKey);
+    if (!(fragment instanceof Y.XmlFragment)) return '';
+    if (!this.#dirtyProse.has(fragment)) {
+      const text = slide.get('text');
+      const stored = text instanceof Y.Map ? text.get(field.mirrorField) : undefined;
+      const mirror = typeof stored === 'string' ? stored : '';
+      if (this.#proseAgrees.has(fragment)) return mirror;
+
+      const schema = schemaFor(field.options);
+      const live = fragmentToHtml(fragment, schema);
+      // The stored string is returned rather than the serialized one whenever
+      // they mean the same thing, because the snapshot is compared by value
+      // against the published record: handing back a normalized copy of prose
+      // nobody edited would make a clean document look dirty.
+      if (live === mirror || live === normalizeHtml(mirror, schema)) {
+        this.#proseAgrees.add(fragment);
+        return mirror;
+      }
+      // The fragment says something the mirror does not. Somebody typed this
+      // before we were here, so it is live prose and it is owed a mirror at
+      // the next publish.
+      this.#dirtyProse.add(fragment);
+      this.#proseCache.set(fragment, live);
+      return live;
+    }
+    const cached = this.#proseCache.get(fragment);
+    if (cached !== undefined) return cached;
+    const html = fragmentToHtml(fragment, schemaFor(field.options));
+    this.#proseCache.set(fragment, html);
+    return html;
+  };
+
   #refreshHistory = () => {
     this.#canUndo = this.#history.undoStack.length > 0;
     this.#canRedo = this.#history.redoStack.length > 0;
   };
 
   /**
-   * Bring every stale HTML mirror back in step with its fragment.
+   * Write every fragment's HTML into its mirror, so the document can be read
+   * as a timeline by something that does not know about fragments.
    *
-   * Runs on a microtask after an edit, and synchronously before anything reads
-   * the document as a timeline. Deriving here rather than in the editor is what
+   * Called at the publish boundaries and nowhere else — `markClean`, `rebase`
+   * and `toTimeline` — which is the change [P43] makes. It used to run on a
+   * microtask after every edit, and because each peer derived the mirror
+   * independently, each peer also broadcast it: a single keystroke produced
+   * one update for the fragment and one more per collaborator for the mirror
+   * they all agreed on. Deriving here rather than in the editor is still what
    * makes the mirror correct under concurrent edits and under undo — see
    * richtext.ts and phase1-plan.md [P10].
+   *
+   * Still only the fragments that have actually been edited. A whole-document
+   * pass would rewrite untouched prose into whatever ProseMirror serializes it
+   * as, which changes the published record on slides nobody opened.
    */
   flushMirrors(): void {
-    this.#mirrorScheduled = false;
-    if (this.#staleMirrors.size === 0) return;
-    const stale = [...this.#staleMirrors];
-    this.#staleMirrors.clear();
+    if (this.#dirtyProse.size === 0) return;
+    const dirty = [...this.#dirtyProse];
+    this.#dirtyProse.clear();
     this.doc.transact(() => {
-      for (const fragment of stale) {
+      for (const fragment of dirty) {
         const located = locateFragment(fragment);
         if (!located) continue;   // the slide was deleted out from under it
         setMirror(located.slide, located.field.mirrorField, fragmentToHtml(fragment, schemaFor(located.field.options)));
@@ -185,8 +318,8 @@ export class TimelineDoc {
   }
 
   #sync(): void {
-    this.#entries = listSlides(this.doc);
-    this.#titleEvent = hasTitleSlide(this.doc) ? readSlide(titleMap(this.doc)) : null;
+    this.#entries = listSlides(this.doc, this.#prose);
+    this.#titleEvent = hasTitleSlide(this.doc) ? readSlide(titleMap(this.doc), this.#prose) : null;
     this.#settings = readSettings(this.doc);
     this.#meta = readMeta(this.doc);
   }
@@ -274,13 +407,65 @@ export class TimelineDoc {
   undo(): boolean { return this.#applyHistory(() => this.#history.undo()); }
   redo(): boolean { return this.#applyHistory(() => this.#history.redo()); }
 
+  /** Slide keys, title included, as a set to compare across an undo. */
+  #slideKeys(): string[] {
+    const keys = [...slidesMap(this.doc).keys()];
+    if (hasTitleSlide(this.doc)) keys.push('title');
+    return keys;
+  }
+
   #applyHistory(run: () => unknown): boolean {
     this.#applyingHistory = true;
+    const before = new Set(this.#slideKeys());
     try {
       return run() !== null;
     } finally {
       this.#applyingHistory = false;
+      this.#reseedRestoredSlides(before);
     }
+  }
+
+  /**
+   * Put the prose back into a slide that undo has just brought back.
+   *
+   * Undo restores the slide's map and its HTML mirror, but not the fragment's
+   * contents: the characters come back as a fragment holding whatever it held
+   * when it was first built. So a restored slide arrives with a mirror that
+   * is right and a fragment that is behind it, and typing into it would be
+   * typing into the old paragraph.
+   *
+   * The mirror is the authority here, which is the opposite of everywhere
+   * else, and for a reason that is specific to this moment: deleting writes
+   * the mirror down deliberately (see `removeEvent`), so for a slide that has
+   * just come back from a deletion the mirror is the newer of the two.
+   *
+   * Under MIRROR_ORIGIN, so rebuilding is not itself something to undo.
+   */
+  #reseedRestoredSlides(before: Set<string>): void {
+    const restored = this.#slideKeys().filter((key) => !before.has(key));
+    if (restored.length === 0) return;
+    this.doc.transact(() => {
+      for (const key of restored) {
+        const slide = key === 'title' ? titleMap(this.doc) : slidesMap(this.doc).get(key);
+        if (!slide) continue;
+        const text = slide.get('text');
+        for (const field of RICH_TEXT_FIELDS) {
+          const fragment = slide.get(field.fragmentKey);
+          if (!(fragment instanceof Y.XmlFragment)) continue;
+          const stored = text instanceof Y.Map ? text.get(field.mirrorField) : undefined;
+          const mirror = typeof stored === 'string' ? stored : '';
+          const schema = schemaFor(field.options);
+          if (fragmentToHtml(fragment, schema) === normalizeHtml(mirror, schema)) continue;
+          rebuildFragmentFromHtml(mirror, schema, fragment);
+          // By hand, because this runs under MIRROR_ORIGIN and the usual
+          // invalidation skips those on purpose. The snapshot built during
+          // the undo itself cached the prose as it stood a moment ago, which
+          // is precisely what has just been replaced.
+          this.#proseCache.delete(fragment);
+          this.#dirtyProse.delete(fragment);
+        }
+      }
+    }, MIRROR_ORIGIN);
   }
 
   /** End the current capture, so the next change starts a stack item of its own. */
@@ -352,7 +537,27 @@ export class TimelineDoc {
    * can send it back rather than minting a new one. Written on the first
    * publish and on loading an existing record.
    */
+  /**
+   * Whether this browser's account owns the record this draft publishes to.
+   *
+   * False only inside a shared draft belonging to somebody else, and it gates
+   * every write of *owner bookkeeping* — `atUri`, `baseCid`,
+   * `publishedSnapshot`, `createdAt`. Those four are facts about the owner's
+   * published record, not content, and in a shared document they would sync:
+   * docs/phase2-plan.md [P28].
+   *
+   * This is not theoretical. A collaborator who published wrote a record into
+   * their own repo and stamped its URI here, and the owner's draft then
+   * reported that it belonged to another account. Hiding the button stops the
+   * route people take; this stops the write.
+   *
+   * Deliberately defaults to true, so a solo draft — the overwhelming majority
+   * — behaves exactly as before and nothing has to remember to set it.
+   */
+  ownsRecord = $state(true);
+
   setCreatedAt(createdAt: string): void {
+    if (!this.ownsRecord) return;
     if (this.#meta.createdAt === createdAt) return;
     this.doc.transact(
       () => writeMeta(this.doc, { ...this.#meta, createdAt }),
@@ -389,6 +594,7 @@ export class TimelineDoc {
    * disagrees with the record it has just recorded agreement with.
    */
   adopt(content: TLTimeline, published: TLTimeline, baseCid: string): void {
+    if (!this.ownsRecord) return;
     this.doc.transact(() => loadTimeline(this.doc, content, { ...this.#meta, baseCid }), LOAD_ORIGIN);
     this.rebase(published, baseCid);
     this.#history.clear();
@@ -405,6 +611,7 @@ export class TimelineDoc {
    * whole point of the choice.
    */
   rebase(published: TLTimeline, baseCid: string): void {
+    if (!this.ownsRecord) return;
     this.flushMirrors();
     this.doc.transact(
       () => writeMeta(this.doc, { ...this.#meta, baseCid, publishedSnapshot: JSON.stringify(asStored(published)) }),
@@ -446,7 +653,9 @@ export class TimelineDoc {
     this.#user(() => writeSlide(titleMap(this.doc), event));
   }
 
+  /** A mirror boundary for the same reason as `removeEvent`. */
   removeTitleSlide(): void {
+    this.flushMirrors();
     this.doc.transact(() => titleMap(this.doc).clear(), USER_ORIGIN);
   }
 
@@ -478,7 +687,24 @@ export class TimelineDoc {
     this.#user(() => overwriteSlide(slide, event));
   }
 
+  /**
+   * Delete a slide, after writing down what its prose currently says.
+   *
+   * Undo restores a deleted slide from its HTML mirror, not from the fragment
+   * — the fragment's own items do not come back. So a stale mirror is a slide
+   * that returns with its prose rolled back to whenever the mirror was last
+   * written, which since [P43] is the last publish rather than the last
+   * keystroke. Everything typed since would be quietly dropped by an undo
+   * whose entire purpose is to put things back.
+   *
+   * Deleting is therefore a mirror boundary like publishing is. It costs one
+   * serialization of the fragments actually edited, at a moment that is
+   * already a write, and only for prose this document has seen: text a
+   * collaborator is typing at this instant has not arrived yet and cannot be
+   * written down. See docs/collaboration-findings.md.
+   */
   removeEvent(key: string): void {
+    this.flushMirrors();
     this.doc.transact(() => removeSlide(this.doc, key), USER_ORIGIN);
   }
 
@@ -522,9 +748,15 @@ export class TimelineDoc {
    * recomputes the title, and tracking that would clear the redo stack.
    */
   setTitle(title: string, setByUser: boolean, opts: { derived?: boolean } = {}): void {
-    const write = () => writeMeta(this.doc, { ...this.#meta, title: title || undefined, titleSetByUser: setByUser });
-    if (opts.derived) this.doc.transact(write, DERIVED_ORIGIN);
-    else this.#user(write);
+    // A derived title writes the title and nothing else. See
+    // `writeDerivedTitle`: asserting the whole of this peer's meta would
+    // also assert that nobody has set a title by hand, which in a shared
+    // document is a claim about somebody else.
+    if (opts.derived) {
+      this.doc.transact(() => writeDerivedTitle(this.doc, title || undefined), DERIVED_ORIGIN);
+      return;
+    }
+    this.#user(() => writeMeta(this.doc, { ...this.#meta, title: title || undefined, titleSetByUser: setByUser }));
   }
 
   /**
@@ -537,6 +769,7 @@ export class TimelineDoc {
    * refused outright.
    */
   setAtUri(atUri: string | null): void {
+    if (!this.ownsRecord) return;
     this.doc.transact(
       () => writeMeta(this.doc, {
         ...this.#meta,

@@ -1,3 +1,28 @@
+<script module lang="ts">
+  /**
+   * What deleting a shared draft means for the people left behind.
+   *
+   * Two outcomes, and they are nearly opposites, so one sentence cannot serve
+   * both. The owner's copy *is* the timeline: deleting it ends the tenancy of
+   * the room and everyone else is left holding a copy nobody can publish. A
+   * collaborator's copy is a way in to a room that carries on without them —
+   * their edits are already in it, and the owner notices nothing.
+   *
+   * `orphan` is a guest whose owner has already gone ([P33a]). The guest
+   * sentence is not false there, but it is the wrong reassurance: it describes
+   * rejoining a collaboration that is still running, and what this person
+   * would rejoin is a room nobody can publish from. They were told as much in
+   * the editor, so saying it differently here is a contradiction they have to
+   * resolve themselves.
+   */
+  export type DeletedShare =
+    | { kind: 'host'; others: number }
+    | { kind: 'guest'; owner: string | null }
+    | { kind: 'orphan' }
+    | { kind: 'unknown' }
+    | null;
+</script>
+
 <script lang="ts">
   import { fromTL3, fromTL3CSV, normalizeTimelineSourceUrl, parseTimelineText } from '@knight-lab/timeline-ng-core';
   import type { TLTimeline } from '@knight-lab/timeline-ng-core';
@@ -5,6 +30,7 @@
   import { orphanForks, timelineRows } from '../lib/timelineRows.ts';
   import type { TimelineRecord, TimelineRow } from '../lib/timelineRows.ts';
   import { getAuthState, listTimelines, getTimeline, deleteTimeline } from '../lib/atproto.svelte.ts';
+  import { membership } from '../lib/collabApi.ts';
   import AppNavbar from './AppNavbar.svelte';
   import AuthButton from './AuthButton.svelte';
   import { SlidePlayer, loadTimeline } from '@knight-lab/timeline-ng';
@@ -72,6 +98,8 @@
     onopendraft: (id: string) => void | Promise<void>;
     /** The row's own position, so the undo card can take its place. */
     ondeletedraft: (id: string, index: number) => void;
+    /** How many people share the draft just deleted, once the room has said. */
+    deletedDraftShared?: DeletedShare;
     /**
      * A draft just deleted, with the position its row had. Undo is on offer
      * while this is set; `deletedDraftsLeaving` fades the card out in place
@@ -93,7 +121,7 @@
     onsignout: () => void;
   }
 
-  let { drafts, persistWarning, onopendraft, ondeletedraft,
+  let { drafts, persistWarning, onopendraft, ondeletedraft, deletedDraftShared = null,
     deletedDrafts = null, deletedDraftsLeaving = false, onundodeletedraft, onforgetdraft, onnew, onimport, onopen, onsignout }: Props = $props();
 
   const auth = $derived(getAuthState());
@@ -219,14 +247,38 @@
     return uri === DEMO_URI;
   }
 
-  function startDelete(uri: string) {
-    confirmDeleteUri = uri;
+  /**
+   * Who else loses this, asked while the question is still open.
+   *
+   * Null when there is nobody or nothing has been asked; a count once the
+   * room has answered; 'unknown' when it could not be reached, which is worth
+   * saying rather than swallowing — "this is shared and I could not find out
+   * with whom" is still a reason to stop and think.
+   */
+  let deleteAffects = $state<number | 'unknown' | null>(null);
+
+  function startDelete(row: TimelineRow) {
+    confirmDeleteUri = row.record!.uri;
     demoDeleteConfirmText = '';
+    deleteAffects = null;
+    // Deleting the record leaves the room standing and tells nobody in it, so
+    // the only moment this can be said is before the click. A promoted draft
+    // nobody was ever invited to is not shared in any sense the author would
+    // recognise, so the count — not the room's existence — is what decides
+    // whether anything is said at all.
+    const room = row.draft?.collabId;
+    if (!room) return;
+    const asked = row.record!.uri;
+    void membership(room).then(
+      (m) => { if (confirmDeleteUri === asked) deleteAffects = Object.keys(m.collaborators).length; },
+      () => { if (confirmDeleteUri === asked) deleteAffects = 'unknown'; },
+    );
   }
 
   function cancelDelete() {
     confirmDeleteUri = null;
     demoDeleteConfirmText = '';
+    deleteAffects = null;
   }
 
   $effect(() => {
@@ -275,6 +327,23 @@
    * in by `atUri` when `listTimelines` returns, which is why this is derived
    * rather than assembled once.
    */
+  /**
+   * What is true of the unpublished timelines in this list.
+   *
+   * "Kept in this browser only" stopped being true the day a draft could be
+   * shared for collaboration: a promoted one is on a Knight Lab server too.
+   * Qualified rather than tagged per row — the comment by the markup records
+   * that a per-row tag was tried and read as noise, and this is still a fact
+   * about a category rather than about any one timeline.
+   */
+  const draftListNote = $derived.by(() => {
+    const unpublished = rows.filter((r) => !r.published);
+    if (unpublished.length === 0) return null;
+    return unpublished.some((r) => r.draft?.collabId)
+      ? 'Timelines you haven’t published are kept in this browser, apart from any shared for collaboration.'
+      : 'Timelines you haven’t published are kept in this browser only.';
+  });
+
   const rows = $derived(timelineRows(
     drafts,
     publishedTimelines,
@@ -491,6 +560,25 @@
             browser goes too{#if row.state === 'changed' || row.state === 'behind'}, including
             changes you have not published{/if}.{/if}
           </span>
+          {#if deleteAffects === 'unknown'}
+            <span class="confirm-label confirm-label-shared">
+              This timeline is shared, and the collaboration server could not be reached to say
+              with whom. Whoever has it keeps their copy and their editing session; what they lose
+              is the published timeline.
+            </span>
+          {:else if typeof deleteAffects === 'number' && deleteAffects > 0}
+            <span class="confirm-label confirm-label-shared">
+              {#if deleteAffects === 1}
+                One person is collaborating on this. Deleting it tells them you have gone,
+                and leaves them their copy: they can go on editing it, and to publish it
+                they would have to make it their own.
+              {:else}
+                {deleteAffects} people are collaborating on this. Deleting it tells them you
+                have gone, and leaves them their copies: they can go on editing, and to
+                publish, each would have to make it their own.
+              {/if}
+            </span>
+          {/if}
           <button class="btn-confirm-delete"
             onclick={() => deleteWholeTimeline(row)}
             disabled={deletingUri === row.record.uri}>
@@ -513,7 +601,7 @@
         aria-label={`Delete ${row.title}`}
         disabled={!!openingUri || !!deletingUri}
         onclick={() => (row.published && row.record
-          ? startDelete(row.record.uri)
+          ? startDelete(row)
           : row.draft && ondeletedraft(row.draft.id, index))}
       >✕</button>
     {/if}
@@ -564,6 +652,51 @@
               Nothing was published, so nothing was taken off the web.
             {/if}
           </span>
+          <!--
+            The half the author cannot see from here: deleting their copy ends
+            their tenancy of the room, and the people in it are told by the
+            room rather than by them. Said while undo is still up, because
+            this is the only moment it can still be taken back.
+          -->
+          {#if deletedDraftShared?.kind === 'unknown'}
+            <span class="draft-undo__meta draft-undo__shared">
+              It was shared, and the collaboration server could not say what that
+              means for anyone else.
+            </span>
+          {:else if deletedDraftShared?.kind === 'guest'}
+            <!--
+              Whose it is, and that it survives this, are the line above's job
+              already. All that is left is the part a reader cannot work out:
+              the edits are in the room rather than in the copy being deleted,
+              so going back gets them back.
+            -->
+            <span class="draft-undo__meta draft-undo__shared">
+              Your edits stay in it, and you can rejoin from the same
+              invitation link.
+            </span>
+          {:else if deletedDraftShared?.kind === 'orphan'}
+            <!--
+              The owner left before this. Deleting the copy they would have had
+              to make their own to publish is the whole of what happens here,
+              so it is the part worth saying.
+            -->
+            <span class="draft-undo__meta draft-undo__shared">
+              Its owner has already left, so nothing in it can be published
+              until somebody makes it their own. Your edits stay in the room,
+              and you can rejoin from the same invitation link.
+            </span>
+          {:else if deletedDraftShared?.kind === 'host' && deletedDraftShared.others > 0}
+            <span class="draft-undo__meta draft-undo__shared">
+              {#if deletedDraftShared.others === 1}
+                One person was collaborating on it. They keep their copy and can
+                go on editing — to publish it, they would have to make it their own.
+              {:else}
+                {deletedDraftShared.others} people were collaborating on it. They keep
+                their copies and can go on editing — to publish, each would have to
+                make it their own.
+              {/if}
+            </span>
+          {/if}
         </span>
         <span class="draft-undo__action">Undo</span>
       </button>
@@ -759,8 +892,8 @@
                applies to: it is a fact about a category of timeline, and as a
                per-row tag it was both noise and part of what made two rows
                read as two different kinds of thing. -->
-          {#if rows.some((r) => !r.published)}
-            <p class="draft-list-note">Timelines you haven’t published are kept in this browser only.</p>
+          {#if draftListNote}
+            <p class="draft-list-note">{draftListNote}</p>
           {/if}
           {@render rowList()}
         {:else if listLoading}
@@ -785,6 +918,7 @@
         <h2>Documentation</h2>
           <a href="./docs.html#intro" target="_blank" rel="noopener noreferrer">Getting Started</a>
           <a href="./docs.html#atmosphere" target="_blank" rel="noopener noreferrer">About Atmosphere</a>
+          <a href="./docs.html#collaboration" target="_blank" rel="noopener noreferrer">Working together</a>
           <a href="./docs.html#media-types" target="_blank" rel="noopener noreferrer">Media types</a>
           <a href="./docs.html#appearance" target="_blank" rel="noopener noreferrer">Appearance</a>
           <a href="./docs.html#custom-properties" target="_blank" rel="noopener noreferrer">CSS Custom properties</a>
@@ -1534,6 +1668,12 @@
      unrelated things. */
   .draft-row-published { color: #15803d; }
   .draft-row-unpublished { color: #92400e; font-weight: 600; }
+
+  /* The part of the undo card that is about other people. */
+  .draft-undo__shared { font-weight: 600; }
+
+  /* A second line in the same confirm, for the part that is about other people. */
+  .confirm-label-shared { font-weight: 600; }
   /* Neither good news nor a warning: a fact about which account this one
      publishes to. */
   .draft-row-other { color: #4b5563; font-weight: 600; }

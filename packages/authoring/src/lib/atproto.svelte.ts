@@ -223,7 +223,28 @@ export type PublishResult =
  * permission was added to the client metadata will fail here — see [P20] on
  * re-consent.
  */
-export async function mintServiceAuth(aud: string, lxm: string, lifetimeSeconds = 3_000): Promise<string> {
+/**
+ * How long a minted token lasts, and how to make that short on purpose.
+ *
+ * Fifty minutes is the real value. The whole re-mint path — the server's
+ * 4401, the client's reconnection, the note the reader sees — therefore takes
+ * the better part of an hour to reach, which is long enough that it went
+ * untested until a tab left open overnight tested it for us. In a dev build
+ * `VITE_COLLAB_TOKEN_LIFETIME=90` runs the same path in ninety seconds.
+ *
+ * Dev only: a deployed build has the literal 3000 here and no branch.
+ */
+const TOKEN_LIFETIME_S = (() => {
+  if (!import.meta.env.DEV) return 3_000;
+  const asked = Number(import.meta.env.VITE_COLLAB_TOKEN_LIFETIME);
+  return Number.isFinite(asked) && asked > 0 ? asked : 3_000;
+})();
+
+export async function mintServiceAuth(
+  aud: string,
+  lxm: string,
+  lifetimeSeconds = TOKEN_LIFETIME_S,
+): Promise<string> {
   if (_state.status !== 'signed-in') throw new Error('Not signed in.');
   const { agent } = _state;
   const resp = await agent.com.atproto.server.getServiceAuth({
@@ -234,6 +255,126 @@ export async function mintServiceAuth(aud: string, lxm: string, lifetimeSeconds 
     exp: Math.floor(Date.now() / 1000) + lifetimeSeconds,
   });
   return resp.data.token;
+}
+
+/**
+ * The handle an account currently goes by, for showing a person to a person.
+ *
+ * The inverse of `resolveHandle`, and deliberately best-effort: a handle can
+ * change, an account can go away, and the network can be down. Every caller
+ * falls back to the DID, which is ugly and always right — the same trade
+ * `DraftSummary.ownerHandle` already makes.
+ *
+ * Cached for the session because a collaborator list re-renders far more
+ * often than anybody renames themselves.
+ */
+const _handleByDid = new Map<string, string>();
+
+export function cachedHandle(did: string): string | undefined {
+  return _handleByDid.get(did);
+}
+
+/** Remember a handle we already know, so the list can show it immediately. */
+export function rememberHandle(did: string, handle: string): void {
+  _handleByDid.set(did, handle.replace(/^@/, ''));
+}
+
+/**
+ * The handle in a DID document, verified against the directory that issued it.
+ *
+ * `alsoKnownAs` is whatever the DID's controller put there, so taking it at
+ * face value would let anyone display themselves as anyone. Resolving the
+ * claimed handle back and requiring it to name the same DID is what makes it
+ * a fact rather than an assertion; a mismatch returns nothing, and the caller
+ * falls back to the DID.
+ */
+async function publicHandleForDid(did: string): Promise<string | null> {
+  const plc = PLC_URL ?? 'https://plc.directory';
+  const resolver = HANDLE_RESOLVER ?? 'https://bsky.social';
+
+  let doc: { alsoKnownAs?: string[] };
+  if (did.startsWith('did:plc:')) {
+    const resp = await fetch(`${plc}/${encodeURIComponent(did)}`);
+    if (!resp.ok) return null;
+    doc = await resp.json() as { alsoKnownAs?: string[] };
+  } else if (did.startsWith('did:web:')) {
+    const host = decodeURIComponent(did.slice('did:web:'.length).split(':')[0]);
+    const resp = await fetch(`https://${host}/.well-known/did.json`);
+    if (!resp.ok) return null;
+    doc = await resp.json() as { alsoKnownAs?: string[] };
+  } else {
+    return null;
+  }
+
+  const claimed = doc.alsoKnownAs?.find((a) => a.startsWith('at://'))?.slice('at://'.length);
+  if (!claimed) return null;
+
+  const check = await fetch(
+    `${resolver}/xrpc/com.atproto.identity.resolveHandle?handle=${encodeURIComponent(claimed)}`,
+  );
+  if (!check.ok) return null;
+  const { did: resolved } = await check.json() as { did?: string };
+  return resolved === did ? claimed : null;
+}
+
+/**
+ * Resolved publicly, not through the signed-in account's own PDS.
+ *
+ * This used to call `describeRepo` on `_state.agent`, which is bound to the
+ * *reader's* PDS — and a PDS answers `describeRepo` only for repos it hosts.
+ * On the devnet every account lives in one container, so it always worked; on
+ * the real network a collaborator and an owner are routinely on different
+ * PDSes and it returns `RepoNotFound` every time. The symptom was a
+ * collaborator seeing neither "Owned by …" nor the button explaining who may
+ * publish, with nothing in the console and nothing a reload could fix.
+ *
+ * The agent stays as a fallback for the case the public path cannot serve:
+ * an account on the same PDS whose directory entry is unreachable.
+ */
+export async function handleForDid(did: string): Promise<string | null> {
+  const known = _handleByDid.get(did);
+  if (known) return known;
+
+  try {
+    const found = await publicHandleForDid(did);
+    if (found) {
+      _handleByDid.set(did, found);
+      return found;
+    }
+  } catch {
+    // Fall through to the agent.
+  }
+
+  if (_state.status !== 'signed-in') return null;
+  try {
+    const resp = await _state.agent.com.atproto.repo.describeRepo({ repo: did });
+    const handle = resp.data.handle;
+    if (handle) _handleByDid.set(did, handle);
+    return handle ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Turn a handle into the DID that identifies the account for good.
+ *
+ * Invitations are typed as handles because that is what people know each
+ * other by, and stored as DIDs because a handle is a label its owner can
+ * change — an invitation that stopped applying when someone renamed
+ * themselves would be a quiet way to lose access.
+ */
+export async function resolveHandle(handle: string): Promise<string | null> {
+  if (_state.status !== 'signed-in') throw new Error('Not signed in.');
+  const cleaned = handle.trim().replace(/^@/, '');
+  if (!cleaned) return null;
+  if (cleaned.startsWith('did:')) return cleaned;
+  try {
+    const resp = await _state.agent.com.atproto.identity.resolveHandle({ handle: cleaned });
+    return resp.data.did;
+  } catch {
+    return null;
+  }
 }
 
 export async function uploadBlob(file: Blob): Promise<ATProtoBlobRef> {
@@ -729,6 +870,32 @@ export async function deleteTimeline(uri: string): Promise<{ ok: true } | { ok: 
     return { ok: true };
   } catch (err) {
     return { ok: false, error: String(err) };
+  }
+}
+
+/**
+ * Is the record behind this URI still there?
+ *
+ * Three answers, not two. A collaborator's draft points at a record in
+ * somebody else's repo, and "gone" is a thing worth telling them — but only
+ * when we actually know it. A network failure that read as deletion would be
+ * the most alarming possible way to say "offline", so anything that is not a
+ * plain not-found comes back unknown and says nothing.
+ */
+export async function recordExists(uri: string): Promise<boolean | 'unknown'> {
+  if (_state.status !== 'signed-in') return 'unknown';
+  const { agent } = _state;
+  const m = uri.match(/^at:\/\/([^/]+)\/([^/]+)\/([^/]+)$/);
+  if (!m) return 'unknown';
+  const [, repo, collection, rkey] = m;
+  try {
+    await agent.com.atproto.repo.getRecord({ repo, collection, rkey });
+    return true;
+  } catch (err) {
+    // The repo being gone is a different event from the record being deleted
+    // — the whole account went — and gets no opinion here rather than a
+    // message about a timeline.
+    return (err as { error?: string })?.error === 'RecordNotFound' ? false : 'unknown';
   }
 }
 

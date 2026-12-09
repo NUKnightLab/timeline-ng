@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "echo 'workers/collab is not deployable yet: it has no authentication, so any draft id opens a room to anyone who can reach the URL. Stage 1 of docs/phase2-plan.md adds the identity check ([P4]); restore this script then.' >&2 && exit 1",
+    "deploy": "wrangler deploy --env production",
+    "deploy:stg": "wrangler deploy --env staging",
     "typecheck": "tsc --noEmit",
     "test": "vitest",
     "test:run": "vitest run"
@@ -19,6 +20,7 @@
     "yjs": "^13.6.33"
   },
   "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.10.3",
     "@cloudflare/workers-types": "^5.20260719.1",
     "typescript": "^5.7.0",
     "vitest": "^5.1.0",

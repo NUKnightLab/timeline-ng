@@ -9,6 +9,8 @@ import type { DraftSummary } from './localStore.ts';
 import { orphanForks, ownerOf, timelineRows } from './timelineRows.ts';
 import type { TimelineRecord } from './timelineRows.ts';
 
+const ALICE = 'did:plc:alice';
+const BOB = 'did:plc:bob';
 const URI = 'at://did:plc:alice/com.knightlab.timeline/space';
 const OTHER = 'at://did:plc:alice/com.knightlab.timeline/moon';
 
@@ -133,8 +135,6 @@ describe('unmerged drafts', () => {
 });
 
 describe('a browser used for more than one account', () => {
-  const ALICE = 'did:plc:alice';
-  const BOB = 'did:plc:bob';
   const mine = draft({ atUri: URI, baseCid: 'cid-1', clean: true, ownerHandle: 'alice.test' });
 
   it('reads ownership off the record, not off the draft', () => {
@@ -173,5 +173,46 @@ describe('a browser used for more than one account', () => {
     const [row] = timelineRows([draft()], [], true, BOB);
     expect(row.otherAccount).toBeUndefined();
     expect(row.state).toBe('unpublished');
+  });
+});
+
+/**
+ * A room has an owner from the moment it is promoted; a record only once
+ * somebody publishes. Deriving "whose is this" from the `atUri` alone made a
+ * never-published collaboration look like nobody's, which is what Bob's list
+ * showed: a timeline of Alice's with no sign of Alice anywhere on the row.
+ */
+describe('a shared draft belongs to whoever owns the room', () => {
+  const shared = (over: Partial<DraftSummary> = {}) =>
+    draft({ collabId: 'room-abc', ownerDid: ALICE, ownerHandle: 'alice.test', ...over });
+
+  it('names the owner before anything has been published', () => {
+    const [row] = timelineRows([shared()], [], true, BOB);
+    expect(row.state).toBe('unpublished');
+    expect(row.otherAccount).toEqual({ did: ALICE, handle: 'alice.test' });
+  });
+
+  it('says whose it is even when the handle could not be looked up', () => {
+    const [row] = timelineRows([shared({ ownerHandle: undefined })], [], true, BOB);
+    // The DID arrives with the membership reply and the handle is a second
+    // request: losing that one should cost the name, not the fact.
+    expect(row.otherAccount).toEqual({ did: ALICE });
+  });
+
+  it('says nothing to the owner about their own room', () => {
+    const [row] = timelineRows([shared()], [], true, ALICE);
+    expect(row.otherAccount).toBeUndefined();
+  });
+
+  it('agrees with the record when there is one', () => {
+    const [row] = timelineRows([shared({ atUri: URI, baseCid: 'cid-1', clean: true })], [], true, BOB);
+    expect(row.otherAccount).toEqual({ did: ALICE, handle: 'alice.test' });
+  });
+
+  it('leaves a solo draft alone', () => {
+    const [row] = timelineRows([draft({ collabId: 'room-abc' })], [], true, BOB);
+    // Promoted, but this account owns it: nothing wrote an ownerDid, and the
+    // room's existence is not by itself a statement about whose it is.
+    expect(row.otherAccount).toBeUndefined();
   });
 });

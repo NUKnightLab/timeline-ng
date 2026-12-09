@@ -6,7 +6,8 @@
   import MediaPreview from './MediaPreview.svelte';
   import ColorPicker from './ColorPicker.svelte';
   import { untrack } from 'svelte';
-  import { getAuthState, getAvailableCollections, uploadBlob, blobUrl, cacheLocalBlobUrl, extractCid, localOrPdsBlobUrl } from '../lib/atproto.svelte.ts';
+  import { getAuthState, getAvailableCollections, blobUrl, cacheLocalBlobUrl, extractCid } from '../lib/atproto.svelte.ts';
+  import { mediaSrc, uploadMedia } from '../lib/mediaUpload.svelte.ts';
   import RepoBrowser from './RepoBrowser.svelte';
   import { describeMediaInput } from '../lib/mediaInput.js';
   import { HEADLINE_FIELD, BODY_FIELD } from '../lib/doc.svelte.ts';
@@ -17,7 +18,7 @@
   import { fetchWikipediaImagePrefill } from '../lib/wikipediaPrefill.ts';
   import { fetchFlickrPrefill } from '../lib/flickrPrefill.ts';
   import { modalDialog } from '../lib/modalDialog.ts';
-  import { focusLeftContainer } from '../lib/focusLeave.ts';
+  import { focusLeftContainer, stillTyping, TYPING_GRACE_MS } from '../lib/focusLeave.ts';
 
   interface Props {
     event: TLEvent;
@@ -30,11 +31,21 @@
     bodyFragment?: Y.XmlFragment | null;
     ondelete: () => void;
     /**
-     * Bumped after each undo or redo. The fields below are copies taken at
-     * mount, and an undo changes the slide in place, so they re-read the
-     * document when this moves — see resyncFrom.
+     * Bumped whenever the document changed other than by this author's typing.
+     *
+     * The fields below are copies taken at mount, so anything that edits the
+     * slide in place — an undo, or a collaborator — leaves them stale. They
+     * re-read when this moves; see resyncFrom. Originally this counted undos
+     * only, which was the same problem seen from one side.
      */
-    historyVersion?: number;
+    documentRevision?: number;
+    /**
+     * The room this draft is shared in, when it is shared.
+     *
+     * Decides where an image is put and where it is read from — see
+     * lib/mediaUpload.svelte.ts.
+     */
+    collabId?: string | null;
   }
 
   interface DateDraft {
@@ -48,7 +59,7 @@
 
   let {
     event, isTitle = false, index, takenIds = [], onchange, ondelete,
-    headlineFragment = null, bodyFragment = null, historyVersion = 0,
+    headlineFragment = null, bodyFragment = null, documentRevision = 0, collabId = null,
   }: Props = $props();
   // Snapshot the event prop — this component is keyed on selectedId and recreated
   // when the selection changes, so $state fields take the initial value. The one
@@ -127,7 +138,10 @@
   });
   let body       = $state(ev.text?.text ?? '');
   let mediaBlobRef = $state<ATProtoBlobRef | undefined>(ev.media?.blobRef);
-  let mediaUrl     = $state(ev.media?.blobRef ? localOrPdsBlobUrl(extractCid(ev.media.blobRef.ref)) : (ev.media?.url ?? ''));
+  // `untrack`: an initial value, deliberately read once. The editor remounts
+  // per slide and `resyncFrom` sets this again whenever the document moves, so
+  // there is nothing here for reactivity to do.
+  let mediaUrl     = $state(ev.media?.blobRef ? untrack(() => mediaSrc(extractCid(ev.media!.blobRef!.ref), collabId)) : (ev.media?.url ?? ''));
   let mediaCaption = $state(ev.media?.caption ?? '');
   let mediaCredit  = $state(ev.media?.credit ?? '');
   let mediaAlt     = $state(ev.media?.alt ?? '');
@@ -140,7 +154,20 @@
   const endDateToggleId = 'event-editor-end-date-toggle';
 
   // Media UX state
-  let mediaMode           = $state<'upload' | 'url' | 'browse'>(ev.media?.blobRef ? 'upload' : 'url');
+  /**
+   * The tab that matches what is there, and Upload when there is nothing.
+   *
+   * Two rules in one: a slide holding a YouTube link opens on URL / Embed,
+   * because that is what you are looking at and what you would edit. Only an
+   * empty slide gets an opinion, and the opinion is Upload — "add media" from
+   * a timeline you are building usually means a picture you have, and URL /
+   * Embed is one click away. The same expression runs on switching slides, so
+   * the two cannot drift.
+   */
+  const modeFor = (ev: TLEvent | undefined): 'upload' | 'url' =>
+    ev?.media?.url && !ev.media.blobRef ? 'url' : 'upload';
+
+  let mediaMode           = $state<'upload' | 'url' | 'browse'>(modeFor(ev));
   let editingMedia        = $state(false);
   let isDragOver          = $state(false);
   let mediaSourceUrl      = $state<string | undefined>(undefined);
@@ -177,6 +204,33 @@
     }
     editingMedia = false;
   }
+  /*
+   * Fill in a room-held image once it has been fetched.
+   *
+   * `mediaSrc` answers from a cache that a network round trip fills, so the
+   * first read of a picture nobody has fetched yet is empty — and the copy
+   * taken at mount stays empty, which is [P31] one level down: a value copied
+   * once where it should be derived. Switching slides and back appeared to fix
+   * it only because remounting re-read a cache that had since filled.
+   *
+   * Reading `mediaSrc` inside the effect is what subscribes to that cache.
+   * Only the empty case is filled, so nothing here can argue with a URL the
+   * author typed.
+   */
+  $effect(() => {
+    const ref = mediaBlobRef;
+    if (!ref) return;
+    const src = mediaSrc(extractCid(ref.ref), collabId);
+    if (src && !mediaUrl) mediaUrl = src;
+  });
+
+  $effect(() => {
+    const ref = bgBlobRef;
+    if (!ref) return;
+    const src = mediaSrc(extractCid(ref.ref), collabId);
+    if (src && !bgImageUrl) bgImageUrl = src;
+  });
+
   const hasMedia       = $derived(!!(mediaUrl || mediaBlobRef));
   const mediaInput = $derived(describeMediaInput(mediaUrl, mediaBlobRef?.mimeType));
   const showMediaSourceLink = $derived(mediaInput.showSourceLink);
@@ -200,7 +254,7 @@
   const bgColorValid = $derived(!bgColor.trim() || CSS.supports('color', bgColor.trim()));
 
   let bgBlobRef         = $state<ATProtoBlobRef | undefined>(ev.background?.blobRef);
-  let bgImageUrl        = $state(ev.background?.blobRef ? localOrPdsBlobUrl(extractCid(ev.background.blobRef.ref)) : (ev.background?.url ?? ''));
+  let bgImageUrl        = $state(ev.background?.blobRef ? untrack(() => mediaSrc(extractCid(ev.background!.blobRef!.ref), collabId)) : (ev.background?.url ?? ''));
   let bgImageIsUploaded = $state(!!ev.background?.blobRef);
   let bgUploadStatus    = $state<'idle' | 'uploading' | 'error'>('idle');
   let bgUploadError     = $state('');
@@ -312,7 +366,7 @@
     uploadStatus = 'uploading';
     uploadError = '';
     try {
-      const ref = await uploadBlob(file);
+      const ref = await uploadMedia(file, collabId);
       mediaBlobRef = ref;
       // Use a local object URL for preview — getBlob won't serve the blob until it's
       // committed to a record. stripBlobUrls removes this URL before saving, and the
@@ -411,7 +465,7 @@
     bgUploadStatus = 'uploading';
     bgUploadError = '';
     try {
-      const ref = await uploadBlob(file);
+      const ref = await uploadMedia(file, collabId);
       bgBlobRef = ref;
       bgImageUrl = URL.createObjectURL(file);
       cacheLocalBlobUrl(extractCid(ref.ref), bgImageUrl);
@@ -498,16 +552,16 @@
     body     = next.text?.text ?? '';
 
     mediaBlobRef = next.media?.blobRef;
-    mediaUrl     = next.media?.blobRef ? localOrPdsBlobUrl(extractCid(next.media.blobRef.ref)) : (next.media?.url ?? '');
+    mediaUrl     = next.media?.blobRef ? mediaSrc(extractCid(next.media.blobRef.ref), collabId) : (next.media?.url ?? '');
     mediaCaption = next.media?.caption ?? '';
     mediaCredit  = next.media?.credit ?? '';
     mediaAlt     = next.media?.alt ?? '';
-    mediaMode    = next.media?.blobRef ? 'upload' : 'url';
+    mediaMode    = modeFor(next);
     prefillSuppressedFor = mediaUrl;
 
     bgColor           = next.background?.color ?? '';
     bgBlobRef         = next.background?.blobRef;
-    bgImageUrl        = next.background?.blobRef ? localOrPdsBlobUrl(extractCid(next.background.blobRef.ref)) : (next.background?.url ?? '');
+    bgImageUrl        = next.background?.blobRef ? mediaSrc(extractCid(next.background.blobRef.ref), collabId) : (next.background?.url ?? '');
     bgImageIsUploaded = !!next.background?.blobRef;
 
     group        = next.group ?? '';
@@ -515,13 +569,89 @@
     slideId      = next.unique_id ?? '';
   }
 
-  let lastHistoryVersion = untrack(() => historyVersion);
+  /**
+   * The panel's root, so a resync can ask whether the author is inside it.
+   */
+  let rootEl: HTMLElement | undefined = $state();
+
+  /** A resync that arrived while the author was typing and is still owed. */
+  let resyncPending = false;
+
+  /**
+   * Is the author in the middle of typing somewhere in this panel?
+   *
+   * Asked at the moment of the resync rather than tracked through focus
+   * events, which is what makes this simple: moving between two fields fires
+   * `focusout` then `focusin`, and anything watching those has to tell that
+   * shuffle from actually leaving. A point-in-time question has no such
+   * problem. `focusLeftContainer` exists for the cases that genuinely need the
+   * event, which this is not.
+   */
+  const authorIsTyping = (): boolean =>
+    stillTyping(rootEl, document.activeElement, lastTypedAt, Date.now());
+
+  /** When the author last actually typed, as opposed to last left a caret. */
+  let lastTypedAt = 0;
+  let resyncTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /**
+   * Pay an owed resync once the author has gone quiet, without waiting on
+   * focus to move. `focusout` still pays it sooner when they do move.
+   */
+  function scheduleFlush(): void {
+    clearTimeout(resyncTimer);
+    resyncTimer = setTimeout(() => {
+      if (!resyncPending) return;
+      if (authorIsTyping()) {
+        scheduleFlush();
+        return;
+      }
+      resyncPending = false;
+      resyncFrom(event);
+    }, TYPING_GRACE_MS);
+  }
+
+  $effect(() => () => clearTimeout(resyncTimer));
+
+  /**
+   * Take the document's version of this slide, unless that would type over
+   * the author.
+   *
+   * [P31]'s "local override while focused". Without it the first thing
+   * collaboration does is delete half a sentence someone is in the middle of:
+   * `resyncFrom` assigns every field, so a collaborator editing the caption
+   * would clear the group box under a cursor sitting in it. The resync is not
+   * dropped, only owed — `flushPendingResync` pays it when focus leaves.
+   */
+  let lastRevision = untrack(() => documentRevision);
   $effect(() => {
-    const version = historyVersion;
-    if (version === lastHistoryVersion) return;
-    lastHistoryVersion = version;
+    const revision = documentRevision;
+    if (revision === lastRevision) return;
+    lastRevision = revision;
+    if (untrack(authorIsTyping)) {
+      resyncPending = true;
+      untrack(scheduleFlush);
+      return;
+    }
     untrack(() => resyncFrom(event));
   });
+
+  /**
+   * Pay off a deferred resync once the author has actually left.
+   *
+   * The microtask is what distinguishes leaving from moving: `focusout` fires
+   * before the next element takes focus, so asking immediately would say the
+   * author had gone every time they Tab between two fields.
+   */
+  function flushPendingResync(): void {
+    if (!resyncPending) return;
+    queueMicrotask(() => {
+      if (!resyncPending || authorIsTyping()) return;
+      clearTimeout(resyncTimer);
+      resyncPending = false;
+      resyncFrom(event);
+    });
+  }
 
   /**
    * Commits on every keystroke, not on blur.
@@ -874,7 +1004,12 @@
   </svg>
 {/snippet}
 
-<div class="editor">
+<div
+  class="editor"
+  bind:this={rootEl}
+  onfocusout={flushPendingResync}
+  oninput={() => (lastTypedAt = Date.now())}
+>
 <div class="editor-body">
   <div class="editor-layout">
   <div class="editor-main">
@@ -1911,8 +2046,15 @@
   .media-input-card {
     overflow: hidden;
   }
+  /*
+   * Wrapping rather than clipping. The row is three labels and a button in a
+   * card that gets narrow with the window, and flex was shrinking the labels
+   * until "URL / Embed" read as "URL / Embe" — a tab whose name is cut off
+   * looks like a rendering fault, not a narrow window.
+   */
   .media-tabs {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     border-bottom: 1px solid #e0e0e0;
     background: #f7f7f7;
@@ -1926,6 +2068,8 @@
     flex-shrink: 0;
   }
   .media-tab {
+    flex: 0 0 auto;
+    white-space: nowrap;
     padding: 0.28rem 0.6rem;
     background: none;
     border: none;

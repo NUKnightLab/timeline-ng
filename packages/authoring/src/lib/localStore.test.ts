@@ -8,8 +8,8 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
-  LEGACY_DRAFT_KEY, commitDraftDeletions, dbNameFor, forgetDraft, listDrafts, newDocId, noteDraft,
-  persistDoc, removeDraftEntries, restoreDraftEntries, sweepPendingDeletions,
+  LEGACY_DRAFT_KEY, commitDraftDeletions, dbNameFor, detachDraftFromRoom, forgetDraft, listDrafts,
+  newDocId, noteDraft, persistDoc, removeDraftEntries, restoreDraftEntries, sweepPendingDeletions,
 } from './localStore.ts';
 import { migrateLegacyDraft } from './draftMigration.ts';
 import { TimelineDoc } from './doc.svelte.ts';
@@ -298,5 +298,111 @@ describe('deleting with an undo window', () => {
     await sweepPendingDeletions();
     expect(await hasDatabase('one')).toBe(true);
     expect(listDrafts().map((d) => d.id)).toEqual(['one']);
+  });
+});
+
+describe('noteDraft keeps what its callers do not know about', () => {
+  // The index is written by routine things — autosaving a title, going home —
+  // which pass only what they know. A field they omit must survive, or it is
+  // lost the first time somebody types.
+  it('keeps collabId through a write that does not mention it', () => {
+    const id = newDocId();
+    noteDraft({ id, title: 'Shared', collabId: 'room-abc' });
+    noteDraft({ id, title: 'Shared, retitled' });
+
+    const entry = listDrafts().find((d) => d.id === id);
+    expect(entry?.collabId).toBe('room-abc');
+    expect(entry?.title).toBe('Shared, retitled');
+  });
+
+  it('still lets a caller set one', () => {
+    const id = newDocId();
+    noteDraft({ id, title: 'Solo' });
+    expect(listDrafts().find((d) => d.id === id)?.collabId).toBeUndefined();
+
+    noteDraft({ id, title: 'Solo', collabId: 'room-xyz' });
+    expect(listDrafts().find((d) => d.id === id)?.collabId).toBe('room-xyz');
+  });
+});
+
+// The one caller whose purpose is to leave. It exists as its own door so that
+// the preservation rule above needs no exceptions, and so that nothing does
+// this by forgetting a field.
+describe('detachDraftFromRoom', () => {
+  it('drops the room and everything describing the other account\'s record', () => {
+    const id = newDocId();
+    noteDraft({
+      id, title: 'Alice\'s timeline', collabId: 'room-abc',
+      atUri: 'at://did:plc:alice/com.knightlab.timeline/xyz',
+      baseCid: 'bafyreiold', ownerHandle: 'alice.devnet.test', clean: true,
+    });
+
+    detachDraftFromRoom(id);
+
+    const entry = listDrafts().find((d) => d.id === id);
+    expect(entry?.collabId).toBeUndefined();
+    expect(entry?.atUri).toBeUndefined();
+    expect(entry?.baseCid).toBeUndefined();
+    expect(entry?.ownerHandle).toBeUndefined();
+    // Not published from here yet, whatever it was in step with before.
+    expect(entry?.clean).toBe(false);
+  });
+
+  // The bug this closes: a copy taken out of a room showed no images. Lifting
+  // the bytes into the new account first did not help — a blob is not readable
+  // from a repo until a record references it — so the room stays readable
+  // until the copy is published.
+  it('keeps the room as a place to read media from', () => {
+    const id = newDocId();
+    noteDraft({ id, title: 'Shared', collabId: 'room-abc' });
+
+    detachDraftFromRoom(id);
+
+    const entry = listDrafts().find((d) => d.id === id);
+    expect(entry?.collabId).toBeUndefined();
+    expect(entry?.mediaFrom).toBe('room-abc');
+  });
+
+  it('survives a routine write, like every other thing a caller may not know', () => {
+    const id = newDocId();
+    noteDraft({ id, title: 'Shared', collabId: 'room-abc' });
+    detachDraftFromRoom(id);
+
+    noteDraft({ id, title: 'Shared, retitled' });
+    expect(listDrafts().find((d) => d.id === id)?.mediaFrom).toBe('room-abc');
+  });
+
+  it('records nothing to read from when there was no room', () => {
+    const id = newDocId();
+    noteDraft({ id, title: 'Solo' });
+    detachDraftFromRoom(id);
+    expect(listDrafts().find((d) => d.id === id)?.mediaFrom).toBeUndefined();
+  });
+
+  it('keeps the draft, its title and its place in the list', () => {
+    const id = newDocId();
+    noteDraft({ id, title: 'Keep me', collabId: 'room-abc', editedAt: '2026-06-01T00:00:00.000Z' });
+    noteDraft({ id: 'other', title: 'Older', editedAt: '2026-01-01T00:00:00.000Z' });
+
+    detachDraftFromRoom(id);
+
+    expect(listDrafts().map((d) => d.title)).toEqual(['Keep me', 'Older']);
+  });
+
+  it('does nothing to a draft that is not there', () => {
+    noteDraft({ id: 'a', title: 'Solo' });
+    detachDraftFromRoom('missing');
+    expect(listDrafts().map((d) => d.id)).toEqual(['a']);
+  });
+
+  it('leaves a later write unable to put the room back by accident', () => {
+    const id = newDocId();
+    noteDraft({ id, title: 'Was shared', collabId: 'room-abc' });
+    detachDraftFromRoom(id);
+
+    // The preservation rule reads from the entry, and the entry no longer has
+    // one: a routine write cannot resurrect what this removed.
+    noteDraft({ id, title: 'Was shared, retitled' });
+    expect(listDrafts().find((d) => d.id === id)?.collabId).toBeUndefined();
   });
 });

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { TLEvent, TLTimeline, TLSettings } from '@knight-lab/timeline-ng-core';
+  import CollaborationPanel from './CollaborationPanel.svelte';
   import type * as Y from 'yjs';
   import type { SlideEntry } from '../lib/doc.ts';
   import { fly } from 'svelte/transition';
@@ -7,6 +8,7 @@
   import { setHistoryHandler } from '../lib/historyBus.ts';
   import type { HistoryDirection } from '../lib/historyBus.ts';
   import type { HistoryTarget } from '../lib/historyTarget.ts';
+  import type { CollabConnection, Refusal } from '../lib/collabSession.ts';
 
   import EventList from './EventList.svelte';
   import EventEditor from './EventEditor.svelte';
@@ -15,7 +17,7 @@
   import HelpLink from './HelpLink.svelte';
   import SettingsPanel from './SettingsPanel.svelte';
   import { modalDialog } from '../lib/modalDialog.ts';
-  import { getAuthState } from '../lib/atproto.svelte.ts';
+  import { getAuthState, cachedHandle, handleForDid } from '../lib/atproto.svelte.ts';
   import { getPairing, DEFAULT_PAIRING } from '@knight-lab/timeline-ng-core';
 
 
@@ -39,14 +41,59 @@
      * (Scripts 3, 7 and 8, and an automatic merge). A statement, not a prompt.
      */
     syncNote?: string | null;
+    /** 'alarm' for a note that reports something broken rather than something done. */
+    syncTone?: 'info' | 'alarm';
+    /** Offered when the timeline this draft belonged to has been deleted. */
+    onforkdeleted?: () => void;
     /**
      * Why this editor is not connected to a collaboration session, when it was
      * asked to join one. Temporary, with `?collab=` — see lib/collabSession.ts.
      */
     collabError?: string | null;
+    /** The room refused us — not a connection to wait on. */
+    collabRefused?: boolean;
+    /** Which refusal it was, which decides what the note says. */
+    collabRefusal?: Refusal;
+    /** The owner ending the room. Absent for anyone who is not the owner. */
+    onunshare?: () => Promise<void>;
+    /** What the socket is doing — see `CollabConnection` in collabSession.ts. */
+    collabConnection?: CollabConnection;
+    /** Mint a fresh token and try the room again, for a reader who asks. */
+    onreconnect?: () => void;
+    /** Whether this account may write here; null until the room has said. */
+    collabCanWrite?: boolean | null;
     /** True when authorizing again would fix it, which turns the note into an offer. */
     collabNeedsAuth?: boolean;
     onreauthorize?: () => void;
+    /**
+     * Whether this build can reach a collaboration server at all.
+     *
+     * False in every build without VITE_COLLAB_URL, which is all of them so
+     * far — and the control is absent rather than disabled, because a button
+     * that can never work is worse than no button.
+     */
+    collabEnabled?: boolean;
+    /** Set once this timeline has been promoted — docs/phase2-plan.md [P3]. */
+    collabId?: string | null;
+    collaborators?: Record<string, 'write' | 'read'>;
+    /** Who owns the room, for the list. Not a collaborator — [P22]. */
+    collabOwner?: string | null;
+    /** The owner has deleted their copy and gone — Stage 7. */
+    collabOwnerLeft?: boolean;
+    /**
+     * Where images are read from — the room, or a room this draft only reads.
+     *
+     * Separate from `collabId` on purpose: that answers "is this shared", and
+     * a copy taken out of a room is not, while still needing the room to show
+     * its pictures until it is published.
+     */
+    mediaRoom?: string | null;
+    /** Whether this account may change who can edit. The owner, and only them. */
+    canInvite?: boolean;
+    /** The link that gets an invited person into this room. */
+    collabInviteUrl?: string | null;
+    onpromoted?: (collabId: string, owner: string) => void;
+    oncollaborators?: (collaborators: Record<string, 'write' | 'read'>) => void;
     ondismissnote?: () => void;
     /**
      * Offered beside the note when a merge or fast-forward brought something
@@ -92,7 +139,7 @@
     /** Apply an undo or redo. Returns whether anything changed. */
     onapplyhistory: (direction: HistoryDirection) => boolean;
     /** Bumped after each undo or redo, so the slide editor re-reads its fields. */
-    historyVersion: number;
+    documentRevision: number;
     headlineFragment?: Y.XmlFragment | null;
     bodyFragment?: Y.XmlFragment | null;
     onsettingschange: (patch: Partial<TLSettings>) => void;
@@ -100,14 +147,15 @@
 
   let {
     timelineTitle, titleEvent, entries, selectedId, selectedEvent, isEditingTitle,
-    timeline, atUri, pdsClean, publishStatus, publishTone = 'ok', syncNote = null, collabError = null, collabNeedsAuth = false, onreauthorize, ondismissnote,
+    timeline, atUri, pdsClean, publishStatus, publishTone = 'ok', syncNote = null, syncTone = 'info', collabError = null, collabRefused = false, collabRefusal = 'removed', onunshare, collabConnection = 'connected', onreconnect, collabCanWrite = null, collabNeedsAuth = false, onreauthorize,
+    collabEnabled = false, collabId = null, collaborators = {}, collabOwner = null, collabOwnerLeft = false, mediaRoom = null, canInvite = false, collabInviteUrl = null, onpromoted, oncollaborators, ondismissnote, onforkdeleted,
     onreviewincoming = null,
     forkCount = 0, settledForkCount = 0, onreviewfork, onforgetsettledforks,
     isFork = false, forkParentTitle = null, onresolvefork,
     canPublish, deletedItem, deletedItemLeaving, settings,
     headlineFragment = null, bodyFragment = null,
     onback, onsignout, ontitlechange, onselect, onadd, onaddtitle, ondelete, onupdate, onpublish, onexport, onexportcsv, onundo,
-    onsettingschange, onpeekhistory, onapplyhistory, historyVersion,
+    onsettingschange, onpeekhistory, onapplyhistory, documentRevision,
   }: Props = $props();
 
   /**
@@ -129,6 +177,9 @@
 
   /* Every slide ID except the one being edited — so the editor can offer a
      generated ID that will not collide with a slide the author already has. */
+  /** Nothing to choose from, as opposed to nothing chosen — see [P32]. */
+  const isTimelineEmpty = $derived(entries.length === 0 && titleEvent === null);
+
   const otherSlideIds = $derived(
     [titleEvent?.unique_id, ...entries.map(e => e.event.unique_id)]
       .filter((id): id is string => !!id && id !== selectedEvent?.unique_id),
@@ -154,6 +205,57 @@
 
   let showEventList = $state(false);
   let showPreview = $state(false);
+  /**
+   * Read-only is a viewing mode, not a disabled editor ([P40]).
+   *
+   * Greying the controls out would leave a reader in chrome built entirely
+   * for writing: an event list whose purpose is reordering, a settings panel
+   * they cannot apply, a media tab that uploads to nowhere. What a reader
+   * wants is the timeline, which the preview already renders.
+   *
+   * Only once the room has said. `collabCanWrite` is null until membership
+   * answers, and defaulting to the reader's view in the meantime would flash
+   * it at everybody who opens a shared draft.
+   */
+  const readerMode = $derived(!!collabId && collabCanWrite === false);
+
+  /**
+   * In a room, before the room has said what this account may do ([P44]).
+   *
+   * Guessing either way shows somebody a screen that is about to be replaced.
+   * Guessing writer — what this did until now — is the worse of the two: a
+   * reader opening a draft got the full editor for a frame, offering to
+   * publish and invite, and then watched it be taken away. So neither is
+   * guessed. The stage stays empty and the subnav keeps only what both roles
+   * have, which means the answer, when it lands, only ever *adds* controls.
+   * Nothing appears and then vanishes.
+   *
+   * This can only ever be brief: every path out of `loadMembership` settles
+   * `collabCanWrite`, including the failures.
+   */
+  const roleUnknown = $derived(!!collabId && collabCanWrite === null);
+
+  /** Whether to withhold the writer's chrome — reading, or not yet knowing. */
+  const chromeHeld = $derived(readerMode || roleUnknown);
+
+  /**
+   * The owner's handle for the reader's line and for a collaborator's
+   * "only X can publish", since `collabOwner` is a DID.
+   *
+   * Resolved here rather than taken from the draft entry: a reader who joined
+   * from an invitation has no entry yet the first time this renders, and a
+   * DID on screen where a name belongs is worse than a beat of nothing.
+   */
+  let ownerHandle = $state<string | null>(null);
+  $effect(() => {
+    const did = collabOwner;
+    if (!did) { ownerHandle = null; return; }
+    ownerHandle = cachedHandle(did) ?? null;
+    if (ownerHandle) return;
+    let current = true;
+    void handleForDid(did).then((found) => { if (current && found) ownerHandle = found; });
+    return () => { current = false; };
+  });
   let previewIframeEl = $state<HTMLIFrameElement | null>(null);
   let previewIframeReady = $state(false);
   let showSettingsPanel = $state(false);
@@ -200,7 +302,9 @@
   const visiblePresets = $derived(SIZE_PRESETS.filter(p => p.width <= availableBoxWidth));
 
   $effect(() => {
-    if (!showPreview) {
+    // `readerMode` keeps the same iframe mounted outside the modal, so the
+    // teardown that belongs to closing the preview would blank it.
+    if (!showPreview && !readerMode) {
       previewIframeReady = false;
       showSettingsPanel = false;
       previewWidth = null;
@@ -243,31 +347,82 @@
     );
   });
 
-  // Escape closes the share drawer, which is an inline panel rather than a
-  // dialog: it never takes focus, so a listener on the window is the only thing
-  // that could hear the key. The preview used to be dismissed from here too,
-  // and that was all that kept Escape working for it; now that it takes focus
-  // it handles its own key through `modalDialog`, which also reaches it when
-  // focus is on something inside it.
+  // Escape closes either drawer. They are inline panels rather than dialogs:
+  // neither takes focus, so a listener on the window is the only thing that
+  // could hear the key. The real dialogs here — the conflict choice, the pull
+  // list, the media editor — take focus and handle their own Escape through
+  // `modalDialog`, which also reaches them when focus is on something inside.
+  //
+  // The preview used to be dismissed from here too, and that was all that kept
+  // Escape working for it; it now takes focus and uses `modalDialog` as well.
+  //
+  // Focus goes back to the button that opened the drawer. A drawer that never
+  // took focus has not moved it, but the key still has to leave the reader
+  // somewhere deliberate, and the control they pressed is where they were.
   $effect(() => {
-    if (!showShare) return;
+    if (!showShare && !showCollab && !showWhy) return;
     const handler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') showShare = false;
+      if (e.key !== 'Escape') return;
+      const opener = showCollab ? collabButtonEl : showWhy ? whyButtonEl : shareButtonEl;
+      showShare = false;
+      showCollab = false;
+      showWhy = false;
+      opener?.focus();
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
   });
   let showShare = $state(false);
+  let collabButtonEl = $state<HTMLButtonElement | null>(null);
+  let shareButtonEl = $state<HTMLButtonElement | null>(null);
+  let showCollab = $state(false);
   let warnBack = $state(false);
+  /** Whether the collaborator has asked who may publish. See the subnav. */
+  let showWhy = $state(false);
+  let whyButtonEl = $state<HTMLButtonElement | null>(null);
+  /*
+   * The drawer would otherwise outlive the button that opened it: publish, or
+   * be promoted, while it is open and the state goes away, leaving an
+   * explanation of a situation that has ended.
+   */
+  $effect(() => { if (pdsClean || canPublish) showWhy = false; });
   let copiedEmbed = $state<'uri' | 'iframe' | 'aturi' | null>(null);
   let editingTitle = $state(false);
   let titleInputEl = $state<HTMLInputElement | null>(null);
 
+  /**
+   * What is in the field while it is being typed in.
+   *
+   * Held here rather than read from `timelineTitle`, because that is shared:
+   * until the author commits, nothing has said the title was set by hand, so
+   * a collaborator editing the title slide's headline goes on deriving a new
+   * title from it — and each one landed in this input and overwrote what was
+   * half-typed in it. Renaming a timeline while somebody else edited the
+   * headline was not slow or lossy, it was impossible.
+   *
+   * The draft starts from the title as it stood when editing began and is the
+   * field's only source afterwards. Incoming titles still change what the
+   * rest of the app shows; they just stop reaching into this one field while
+   * somebody is using it.
+   */
+  let titleDraft = $state('');
+
+  function startEditingTitle() {
+    titleDraft = timelineTitle;
+    editingTitle = true;
+  }
+
   $effect(() => { if (editingTitle) titleInputEl?.focus(); });
 
   function commitTitle(val: string) {
-    ontitlechange(val.trim());
     editingTitle = false;
+    // Clicking into the field and out again is not renaming, and it used to
+    // commit the title as it stood. Any non-empty commit marks the title as
+    // set by hand, which severs it from the title slide's headline for good
+    // — so opening this field and thinking better of it quietly took the
+    // headline off the title, with nothing typed and nothing shown.
+    if (val.trim() === timelineTitle.trim()) return;
+    ontitlechange(val.trim());
   }
 
   const previewStartIndex = $derived.by(() => {
@@ -522,24 +677,56 @@
   <nav class="subnav" aria-label="Editor actions">
     <button class="btn-back" onclick={handleBack}>← Back</button>
     <span class="subnav-divider" aria-hidden="true">|</span>
-    {#if editingTitle}
+    {#if chromeHeld}
+      <span class="subnav-title-btn subnav-title-btn--static">
+        <span class="title-text">{timelineTitle || 'Untitled timeline'}</span>
+      </span>
+    {:else if editingTitle}
       <input
         class="subnav-title-input"
         bind:this={titleInputEl}
-        value={timelineTitle}
+        bind:value={titleDraft}
         placeholder="Untitled timeline"
-        onblur={(e) => commitTitle((e.target as HTMLInputElement).value)}
-        onkeydown={(e) => { if (e.key === 'Enter') commitTitle((e.target as HTMLInputElement).value); if (e.key === 'Escape') editingTitle = false; }}
+        onblur={() => commitTitle(titleDraft)}
+        onkeydown={(e) => { if (e.key === 'Enter') commitTitle(titleDraft); if (e.key === 'Escape') editingTitle = false; }}
       />
     {:else}
-      <button class="subnav-title-btn" onclick={() => (editingTitle = true)} title="Click to edit title">
+      <button class="subnav-title-btn" onclick={startEditingTitle} title="Click to edit title">
         <span class="title-text">{timelineTitle || 'Untitled timeline'}</span><span class="title-pencil" aria-hidden="true">✎</span>
       </button>
     {/if}
     {#if warnBack}
-      <span class="warn-back" role="alert">Unpublished changes — kept in this browser</span>
+      <!--
+        The same claim as the home screen's note, and false for the same
+        reason once a draft is shared: it is on a server too.
+      -->
+      <span class="warn-back" role="alert">
+        {collabId ? 'Unpublished changes' : 'Unpublished changes — kept in this browser'}
+      </span>
     {/if}
     <div class="subnav-actions">
+      {#if roleUnknown}
+        <!-- Nothing yet. See `roleUnknown`: the answer only adds controls. -->
+      {:else if readerMode}
+        <!--
+          What is left when nothing can be written: who else is here, and the
+          download, which is the one thing a reader can take away. Publishing,
+          settings, the event list and Preview all go — Preview because the
+          whole screen is now the preview, so offering it again would open a
+          modal over itself.
+        -->
+        <span class="reader-badge">Read-only</span>
+        <!--
+          Who owns it, said rather than looked up. The Collaborate sheet is
+          where a writer manages access; a reader cannot change any of it, and
+          the one fact in there they actually want is this one. Share goes too
+          — its links are for a published timeline and its export is a copy
+          nobody needs to hoard while they still have access.
+        -->
+        {#if ownerHandle}
+          <span class="reader-owner">Owned by {ownerHandle}</span>
+        {/if}
+      {:else}
       <button class="btn-events" onclick={() => { showEventList = !showEventList; showShare = false; }}>
         Events ▾
       </button>
@@ -554,16 +741,87 @@
       {:else if pdsClean && atUri && auth.status === 'signed-in'}
         <span class="publish-status">Published ✓</span>
       {:else}
-        <button class="btn-publish" onclick={onpublish} disabled={!canPublish}
-          title={canPublish ? 'Publish to your account' : 'Sign in to publish'}>
-          {atUri ? 'Publish changes' : 'Publish'}
-        </button>
+        <!--
+          Absent rather than disabled inside somebody else's shared draft.
+          Only the owner publishes (§4.2, [P22]), and a greyed Publish reads as
+          "not yet" — a thing to come back to — when the answer is that it is
+          not this person's to do. Elsewhere it stays visible and disabled,
+          because there "sign in" really is the missing step.
+        -->
+        {#if !collabId || canPublish}
+          <button class="btn-publish" onclick={onpublish} disabled={!canPublish}
+            title={canPublish ? 'Publish to your account' : 'Sign in to publish'}>
+            {atUri ? 'Publish changes' : 'Publish'}
+          </button>
+        {:else}
+          <!--
+            [P16], the half of Stage 5 that was missing. A collaborator who
+            cannot publish used to get "Published ✓" when the document was
+            clean and *nothing at all* when it was not — so the one person
+            whose work might be sitting unpublished was the one person with no
+            way to tell. Hiding the button was right; hiding the state was not.
+
+            A state, not a count, per [P16]: how far ahead the draft is changes
+            with every keystroke and would say nothing a collaborator can act
+            on. Whether it is ahead at all is the whole question.
+
+            This is honest without a round trip. `publishedSnapshot` lives in
+            the document's own meta map, so the owner's `markClean` replicates
+            through the room like any other edit, and `clean` is already
+            computed against it here.
+
+            Not shown to a read-only collaborator: they are in the branch above,
+            where the screen is the player and nothing they could do depends on
+            the answer.
+          -->
+          {#if ownerHandle}
+            <!--
+              Spelling out who may publish beside the state cost more subnav
+              width than it was worth, and it is the answer to a question the
+              state raises rather than part of the state. So it is a drawer,
+              and deliberately the same drawer Share and Collaborate use: a
+              third idiom for one sentence would be the inconsistency, not the
+              economy. `title` carries it for a pointer as well.
+            -->
+            <button
+              class="btn-why"
+              bind:this={whyButtonEl}
+              onclick={() => { showPreview = false; showShare = false; showCollab = false; showWhy = !showWhy; }}
+              aria-expanded={showWhy}
+              aria-controls="publish-why-note"
+              title={`Only ${ownerHandle} can publish`}
+            >{atUri ? 'Unpublished changes' : 'Not published yet'}<span class="btn-share__arrow" aria-hidden="true"> ▾</span></button>
+          {:else}
+            <!-- No handle resolved yet: a state, with nothing to open onto. -->
+            <span class="publish-status publish-status--pending">
+              {atUri ? 'Unpublished changes' : 'Not published yet'}
+            </span>
+          {/if}
+        {/if}
       {/if}
-      <button class="button button-complement btn-share" onclick={() => { showPreview = false; showShare = !showShare; }}
+      {/if}
+      <!--
+        Separate from Share, which is about links to the *published* timeline.
+        This one is about who may edit the draft — different audience, different
+        lifetime, and conflating them is how "share" comes to mean two things.
+      -->
+      {#if collabEnabled && !collabRefused && !chromeHeld}
+      <button class="button button-complement btn-collab"
+        bind:this={collabButtonEl}
+        onclick={() => { showPreview = false; showShare = false; showWhy = false; showCollab = !showCollab; }}
+        aria-pressed={showCollab}>
+        Collaborate<span class="btn-share__arrow" aria-hidden="true"> ▾</span>
+      </button>
+      {/if}
+      {#if !chromeHeld}
+      <button class="button button-complement btn-share"
+        bind:this={shareButtonEl}
+        onclick={() => { showPreview = false; showCollab = false; showWhy = false; showShare = !showShare; }}
         aria-pressed={showShare}
         disabled={entries.length === 0 && !titleEvent}>
         Share<span class="btn-share__arrow" aria-hidden="true"> ▾</span>
       </button>
+      {/if}
     </div>
     <div class="subnav-auth">
       <AuthButton {onsignout} />
@@ -576,7 +834,36 @@
     dismiss. It sits above the others because nothing below it is reaching
     anyone else while it is up.
   -->
-  {#if collabError}
+  {#if collabRefused}
+    <!--
+      Said before the connection note, and instead of it: a refused session
+      also fails to connect, and "not connected" would invite the reader to
+      wait for something that is not coming.
+    -->
+    <div class="collab-note collab-note--refused" role="alert">
+      {#if collabRefusal === 'unshared'}
+        <!--
+          Deliberately not "you have been removed": nobody singled this reader
+          out, and the room is gone rather than closed to them. Telling them to
+          ask for access back would send them to ask for something that no
+          longer exists.
+        -->
+        <span>
+          This timeline is no longer shared. The copy on screen is yours to keep,
+          but it reaches nobody else now and the shared version has been deleted.
+          Images anyone added that were never published may no longer load.
+        </span>
+      {:else}
+        <span>
+          You have been removed from this timeline. The copy on screen is yours,
+          but it reaches nobody else now and only its owner can publish it. If
+          the removal was not meant, ask them to add you back: this timeline
+          stays in your list, and opening it again once you are re-added
+          reconnects it.
+        </span>
+      {/if}
+    </div>
+  {:else if collabError}
     <div class="collab-note" role="alert">
       {#if collabNeedsAuth}
         <!--
@@ -593,6 +880,60 @@
         <span>Not connected to the collaboration session — {collabError}</span>
       {/if}
     </div>
+  {:else if collabConnection !== 'connected'}
+    <!--
+      Last in the chain because the three above describe a session that never
+      started, and this one a session that did and then stopped. Saying both
+      would be two notes for one fact.
+
+      Each says where the work is before it says what is wrong: "still here"
+      is the thing the reader needs first, and it is true in all three cases —
+      Yjs keeps editing local and merges on reconnection, so there is nothing
+      to stop doing.
+    -->
+    {@const waiting = collabConnection === 'reconnecting' || collabConnection === 'unreachable'}
+    <div
+      class="collab-note"
+      class:collab-note--waiting={waiting}
+      role={waiting ? 'status' : 'alert'}
+    >
+      {#if collabConnection === 'reconnecting'}
+        <span>Reconnecting — your edits are safe here and will catch up.</span>
+      {:else if collabConnection === 'unreachable'}
+        <!--
+          Says what we know and no more. The token call threw rather than being
+          refused, which covers a dropped network, a PDS that is down, and a
+          VPN that is up but going nowhere — naming any one of them would be a
+          guess, and the reader's move is the same for all three. No button:
+          nothing here would fix it, and the session retries by itself.
+        -->
+        <span>
+          Can't reach the server right now — your edits are safe here and will
+          catch up when it is back.
+        </span>
+      {:else if collabConnection === 'signed-out'}
+        <!--
+          The one state whose repair is not "wait" and not "try again". Asking
+          somebody to retry a connection that is refusing their credentials
+          sends them looking for a sign-in button that is in a menu they have
+          no reason to open, so the note carries the sign-in itself.
+        -->
+        <span>
+          Disconnected: your sign-in needs renewing. Your edits are safe on this
+          device but are reaching nobody until you sign in again.
+        </span>
+      {:else}
+        <span>
+          Still disconnected. Your edits are safe on this device but are
+          reaching nobody, and you will not see anyone else's.
+        </span>
+      {/if}
+      {#if collabConnection === 'signed-out' && onreauthorize}
+        <button class="collab-note__action" onclick={onreauthorize}>Sign in again</button>
+      {:else if collabConnection === 'stalled' && onreconnect}
+        <button class="collab-note__action" onclick={onreconnect}>Try again</button>
+      {/if}
+    </div>
   {/if}
 
   <!--
@@ -601,10 +942,23 @@
     the subnav is where the short status belongs and this one is a sentence.
   -->
   {#if syncNote}
-    <div class="sync-note" role="status">
+    <!--
+      `alert` rather than `status` when it is an alarm: this is the one note
+      here that is not a report of something already handled, and a screen
+      reader should not have to wait for a lull to hear it.
+    -->
+    <div class="sync-note" class:sync-note--alarm={syncTone === 'alarm'} role={syncTone === 'alarm' ? 'alert' : 'status'}>
       <span>{syncNote}</span>
       {#if onreviewincoming}
         <button class="sync-note__action" onclick={onreviewincoming}>See what changed</button>
+      {/if}
+      <!--
+        The way out, on the line that reports the problem. Named for what it
+        produces rather than for the mechanism: "fork" is our word, and the
+        person reading this wants to know they get to keep their work.
+      -->
+      {#if onforkdeleted}
+        <button class="sync-note__action" onclick={onforkdeleted}>Make this my own copy</button>
       {/if}
       {#if ondismissnote}
         <button class="sync-note__close" onclick={ondismissnote} aria-label="Dismiss">×</button>
@@ -670,6 +1024,37 @@
   {/if}
 
   <!-- ── Publish drawer ──────────────────────────────────────────────────────── -->
+  <!--
+    Nothing to manage once the room has refused us: the sheet can only ask the
+    server who is here, and the server will not say. Shown anyway it is a
+    heading over an empty list, which reads as "nobody is collaborating"
+    rather than "you may not ask".
+  -->
+  {#if showCollab && collabEnabled && !collabRefused}
+    <div class="share-panel">
+      <CollaborationPanel
+        {collabId}
+        {collaborators}
+        owner={collabOwner}
+        ownerLeft={collabOwnerLeft}
+        {canInvite}
+        inviteUrl={collabInviteUrl}
+        onpromoted={(id, owner) => { onpromoted?.(id, owner); }}
+        {onunshare}
+        oncollaborators={(next) => { oncollaborators?.(next); }}
+      />
+    </div>
+  {/if}
+
+  {#if showWhy && ownerHandle}
+    <div class="share-panel" id="publish-why-note">
+      <p class="why-note">
+        <strong class="why-note__lede">Only {ownerHandle} can publish this timeline.</strong>
+        Your changes are saved in the shared draft and everyone editing can see them.
+      </p>
+    </div>
+  {/if}
+
   {#if showShare}
     <div class="share-panel">
 
@@ -816,8 +1201,35 @@
   {/if}
 
   <!-- ── Main ──────────────────────────────────────────────────────────────── -->
-  <main class="app-main">
-    {#if showEventList}
+  <main class="app-main" class:app-main--reader={readerMode}>
+    {#if roleUnknown}
+      <!--
+        Deliberately empty. The alternative is a spinner or an "opening…"
+        line, which is itself a thing that appears and then goes — for a wait
+        that is normally one request on the same machine. An empty stage under
+        a subnav that is already drawn reads as the page still arriving.
+      -->
+    {:else if readerMode}
+      <!--
+        [P40]. Not the preview modal and not the editor with its controls
+        turned off: the timeline, rendered, with nothing around it that writes.
+        The same iframe and the same postMessage as the preview — a reader
+        should see exactly what a visitor would — mounted here instead of in a
+        dialog, because there is nothing behind it to go back to.
+      -->
+      <div class="reader-stage">
+        <div class="reader-stage__player">
+          <iframe
+            bind:this={previewIframeEl}
+            src={previewUrl}
+            title={timelineTitle || 'Timeline'}
+            class="preview-iframe"
+            onload={() => (previewIframeReady = true)}
+            allowfullscreen
+          ></iframe>
+        </div>
+      </div>
+    {:else if showEventList}
       <div class="eventlist-panel">
         <EventList
           {titleEvent}
@@ -834,6 +1246,12 @@
         />
       </div>
     {/if}
+    <!--
+      `chromeHeld`, not `!readerMode`: while the role is unknown this block is
+      the editor, and rendering it early is how a reader got a slide list and
+      an empty-timeline prompt for a frame. See `roleUnknown`.
+    -->
+    {#if !chromeHeld}
     <aside class="app-sidebar">
       <EventList
         {titleEvent}
@@ -868,10 +1286,11 @@
             ondelete={() => selectedId && ondelete(selectedId)}
             {headlineFragment}
             {bodyFragment}
-            {historyVersion}
+            {documentRevision}
+            collabId={mediaRoom}
           />
         {/key}
-      {:else}
+      {:else if isTimelineEmpty}
         <div class="editor-empty">
           <div class="editor-empty__inner">
             <p class="intro">Get started by adding slides to your timeline.</p>
@@ -881,8 +1300,22 @@
             <button class="button button-primary" onclick={onadd}>+ Add first event</button>
           </div>
         </div>
+      {:else}
+        <!--
+          Slides exist; none is open. This used to show the same "get started"
+          invitation as an empty timeline, because the branch was keyed on
+          selection rather than on the document — which is merely odd with one
+          author and exactly wrong for a collaborator, whose first sight of a
+          timeline somebody else filled would be an offer to start it. [P32].
+        -->
+        <div class="editor-empty">
+          <div class="editor-empty__inner">
+            <p class="intro">Choose a slide on the left to edit it.</p>
+          </div>
+        </div>
       {/if}
     </div>
+    {/if}
   </main>
 
 
@@ -1061,11 +1494,19 @@
   .btn-publish:hover:not(:disabled) { background: #1f9040; }
   .btn-publish:disabled { opacity: 0.35; cursor: default; }
 
-  .btn-share {
+  /*
+   * Both subnav drawers, one rule. Orangeline styles every <button> with its
+   * own padding and font-size, so a control without an explicit size here does
+   * not inherit its neighbours' — it inherits Orangeline's, and stands a head
+   * taller than everything beside it.
+   */
+  .btn-share,
+  .btn-collab {
     padding: 0.25rem 0.75rem;
     font-size: 0.8rem;
   }
-  .btn-share[aria-pressed="true"] { filter: brightness(0.85); }
+  .btn-share[aria-pressed="true"],
+  .btn-collab[aria-pressed="true"] { filter: brightness(0.85); }
 
   .publish-status {
     font-size: 0.78rem;
@@ -1087,6 +1528,64 @@
     line-height: 1.25;
   }
 
+  /*
+   * A collaborator's unpublished work. Amber like a refusal, because it is the
+   * same news — something is not public yet — but `nowrap`, since this one is
+   * a state rather than a reason and has nothing to explain.
+   */
+  .publish-status--pending {
+    color: #b45309;
+    white-space: nowrap;
+  }
+
+  /*
+   * Shaped like the buttons either side of it. The first attempt stripped the
+   * chrome so it still read as the status text it replaced, which left one
+   * bare run of text in a row of bordered controls — it looked like something
+   * had failed to render. The chassis is `.btn-settings`, down to the padding:
+   * an outlined amber button sat next to the orange Preview read as a weaker
+   * sibling of it, an action competing with the actions. Grey puts it back
+   * among the quiet controls and leaves the amber on the label, which is the
+   * only part that is telling you something.
+   *
+   * `.subnav button` already drops Orangeline's margin, text-transform and
+   * weight; `text-shadow` is the one it does not.
+   */
+  .btn-why {
+    background: #e5e7eb;
+    border: 1px solid #9ca3af;
+    color: #b45309;
+    padding: 0.25rem 0.75rem;
+    font-size: 0.8rem;
+    font-family: inherit;
+    cursor: pointer;
+    border-radius: 2px;
+    white-space: nowrap;
+    text-shadow: none;
+  }
+  .btn-why:hover { background: #d1d5db; }
+  .btn-why[aria-expanded="true"] { background: #d1d5db; }
+
+  /*
+   * One line in the sheet Share and Collaborate open into, so it inherits the
+   * dark panel rather than introducing a pale one. Capped: a full-width line
+   * of 0.85rem text across a desktop subnav is a long way for an eye to go
+   * back on, and there are only two sentences.
+   */
+  .why-note {
+    margin: 0;
+    color: #d8dcdf;
+    font-size: 0.85rem;
+    line-height: 1.45;
+    max-width: 62ch;
+  }
+  /* Its own line: the answer first, then what it means for your work. */
+  .why-note__lede {
+    display: block;
+    color: #fff;
+    font-weight: 600;
+  }
+
   .sync-note {
     display: flex;
     align-items: baseline;
@@ -1099,10 +1598,39 @@
   }
 
   /*
+   * Borrowed from .collab-note rather than a third red: both say the same
+   * thing — what you are doing is not reaching where you think it is.
+   */
+  .sync-note--alarm {
+    background: #fdecea;
+    border-bottom-color: #f5c6c0;
+    color: #611a15;
+  }
+
+  /*
    * The same line as .fork-note and .sync-note, in the register that says
    * something is wrong rather than pending: nothing this person types is
    * reaching anybody.
    */
+  .reader-owner {
+    font-size: 0.82rem;
+    color: #b9bdc1;
+    white-space: nowrap;
+  }
+
+  .reader-badge {
+    padding: 0.2rem 0.6rem;
+    border: 1px solid #3a3d40;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    color: #b9bdc1;
+    white-space: nowrap;
+  }
+
+  .subnav-title-btn--static {
+    cursor: default;
+  }
+
   .collab-note {
     display: flex;
     align-items: baseline;
@@ -1112,6 +1640,14 @@
     border-bottom: 1px solid #f5c6c0;
     font-size: 0.82rem;
     color: #611a15;
+  }
+
+  /* Waiting is not an alarm. Same shelf, same height, no red: a gap that is
+     about to close should not look like the one that will not. */
+  .collab-note--waiting {
+    background: #f3f4f6;
+    border-bottom-color: #d1d5db;
+    color: #374151;
   }
 
   .collab-note__action {
@@ -1333,6 +1869,50 @@
     flex: 1;
     min-height: 0;
   }
+
+  /*
+   * The reader's screen: the timeline and nothing else. Deliberately not the
+   * editor grid — no sidebar column to leave empty, because an empty column
+   * is a missing thing rather than an absent one.
+   *
+   * It has to follow `.app-main`, not precede it: same specificity, so source
+   * order decides, and written above it the grid won and put the whole player
+   * in the 200px sidebar track.
+   */
+  .app-main--reader {
+    display: block;
+    overflow: auto;
+    background: #0e1012;
+  }
+
+  .reader-stage {
+    display: flex;
+    justify-content: center;
+    padding: 1.25rem;
+    min-height: 100%;
+    box-sizing: border-box;
+  }
+
+  .reader-stage__player {
+    flex: 1 1 auto;
+    max-width: 1200px;
+    display: flex;
+    /* The player sizes itself to its box; without a height it collapses. */
+    min-height: 32rem;
+  }
+
+  .reader-stage__player .preview-iframe {
+    flex: 1 1 auto;
+    border: 1px solid #2a2c2e;
+    border-radius: 6px;
+    background: #fff;
+  }
+
+  /*
+   * Says the role rather than marking the absences. Everything a reader
+   * cannot do is simply not there, which is quiet enough to read as a bug;
+   * this is the one place the mode is named.
+   */
 
   .app-sidebar {
     background: #fff;

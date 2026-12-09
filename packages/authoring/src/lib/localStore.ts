@@ -75,6 +75,42 @@ export interface DraftSummary {
    */
   ownerHandle?: string;
   /**
+   * The DID that owns the room this draft is in.
+   *
+   * Recorded beside the handle because a shared draft can have an owner
+   * before it has a record: ownership of a *room* is the server's answer,
+   * where `atUri` only ever describes a published timeline. Deriving "whose
+   * is this" from the URI alone made a never-published collaboration look
+   * like nobody's.
+   */
+  ownerDid?: string;
+  /**
+   * The room this draft's media is still read from, after leaving it.
+   *
+   * Not the same as being in the room: this draft is nobody's but its
+   * author's, and `collabId` is gone. What survives is a read, and it has to,
+   * because a blob is not readable from a repo until a record references it
+   * ([A6]). Between taking a copy and publishing it, the room is the only
+   * place those images can be seen — so the copy keeps the address, and
+   * publishing lifts the bytes across exactly as the owner's own publish does.
+   */
+  mediaFrom?: string;
+  /**
+   * The id this timeline was promoted under, once it has been.
+   *
+   * Its presence is what "this timeline is shared" means locally: the room to
+   * connect to, and the reason the editor reaches the network at all. Absent
+   * on every solo draft, which is the majority and stays entirely in this
+   * browser — docs/phase2-plan.md §3.3.
+   *
+   * Deliberately not the `atUri` and not this entry's `id`: the first is a
+   * fact about one account's repo and does not exist before publishing, and
+   * the second names an IndexedDB database in this browser alone, so two
+   * browsers holding the same timeline have different ones ([P3]).
+   */
+  collabId?: string;
+
+  /**
    * Set on a fork — the draft *Keep both* leaves behind ([P10], [P11] in
    * `docs/phase1-sync-conflicts.md`).
    *
@@ -141,13 +177,70 @@ export function noteDraft(summary: Omit<DraftSummary, 'editedAt'> & { editedAt?:
   if (baseCid) entry.baseCid = baseCid;
   const ownerHandle = summary.ownerHandle ?? existing?.ownerHandle;
   if (ownerHandle) entry.ownerHandle = ownerHandle;
+  const ownerDid = summary.ownerDid ?? existing?.ownerDid;
+  if (ownerDid) entry.ownerDid = ownerDid;
+  const mediaFrom = summary.mediaFrom ?? existing?.mediaFrom;
+  if (mediaFrom) entry.mediaFrom = mediaFrom;
   // Provenance survives a caller that does not know about it. Most writers of
   // this index are routine — going home, autosaving a title — and rebuilding
   // the entry from scratch each time would quietly strip a fork's ancestor,
   // which is the one thing that makes its reconciliation cheap.
   const forkedFrom = summary.forkedFrom ?? existing?.forkedFrom;
   if (forkedFrom) entry.forkedFrom = forkedFrom;
+  // And the room, for the same reason and with sharper consequences. Lose it
+  // and the draft stops being a shared one as far as the app is concerned, so
+  // publishing is offered again, media resolves against a PDS that has never
+  // held it, and reopening does not rejoin. Autosaving a title was enough.
+  const collabId = summary.collabId ?? existing?.collabId;
+  if (collabId) entry.collabId = collabId;
   writeIndex([entry, ...rest]);
+}
+
+/**
+ * Make a shared draft a solo one: the deliberate opposite of the rule above.
+ *
+ * `noteDraft` preserves the room against every routine writer, which is right
+ * for autosaving a title and wrong for the one caller whose whole purpose is
+ * to leave. Dropping it needs its own door rather than a flag on that one, so
+ * that the preserving rule has no exceptions and this is impossible to do by
+ * accident.
+ *
+ * The record bookkeeping goes with it. `atUri`, `baseCid` and `ownerHandle`
+ * all describe a record in somebody else's repo; keeping any of them would
+ * leave this copy claiming to be in step with a record it no longer has
+ * anything to do with.
+ */
+export function detachDraftFromRoom(id: string): void {
+  const index = readIndex();
+  const entry = index.find((d) => d.id === id);
+  if (!entry) return;
+  const { collabId, atUri, baseCid, ownerHandle, ownerDid, ...kept } = entry;
+  // The room's address stays, as a source for media and nothing else.
+  const detached: DraftSummary = { ...kept, clean: false, ...(collabId ? { mediaFrom: collabId } : {}) };
+  writeIndex(index.map((d) => (d.id === id ? detached : d)));
+}
+
+/**
+ * The owner stops sharing: the room goes, the record bookkeeping stays.
+ *
+ * The near-twin of `detachDraftFromRoom`, and the difference is whose repo
+ * the record is in. A collaborator forking a departed owner's draft is
+ * leaving somebody else's record behind, so `atUri` and its companions have
+ * to go. An owner un-sharing their own timeline still owns whatever they
+ * published; dropping `atUri` here would orphan their own record and make
+ * the next publish write a second one.
+ *
+ * No `mediaFrom` either, deliberately. That field names a room to fetch media
+ * from, and un-sharing deletes the room's media along with everything else —
+ * pointing at it would describe somewhere there is nothing to fetch.
+ */
+export function stopSharingDraft(id: string): void {
+  const index = readIndex();
+  const entry = index.find((d) => d.id === id);
+  if (!entry) return;
+  const { collabId, ...kept } = entry;
+  void collabId;
+  writeIndex(index.map((d) => (d.id === id ? ({ ...kept } as DraftSummary) : d)));
 }
 
 /** The document itself, with no opinion about the index. */

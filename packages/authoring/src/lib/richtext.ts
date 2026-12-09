@@ -140,6 +140,24 @@ export function htmlToFragment(html: string, schema: Schema, fragment: Y.XmlFrag
 }
 
 /**
+ * The HTML this schema would produce for prose that currently reads `html`.
+ *
+ * Stored prose and serialized prose can say the same thing in different words
+ * — `First` and `<p>First</p>` are the same paragraph — so comparing the two
+ * directly answers the wrong question. Putting both through the same
+ * serializer answers the right one: has this prose actually changed.
+ */
+export function normalizeHtml(html: string, schema: Schema): string {
+  const host = document.createElement('div');
+  host.innerHTML = DOMPurify.sanitize(html ?? '', { ADD_ATTR: ['target'] });
+  const node = PMDOMParser.fromSchema(schema).parse(host);
+  const dom = DOMSerializer.fromSchema(schema).serializeFragment(node.content);
+  const out = document.createElement('div');
+  out.appendChild(dom);
+  return normalizeEmpty(out.innerHTML);
+}
+
+/**
  * Elements a ProseMirror schema built from StarterKit cannot represent, and
  * which therefore vanish rather than degrading when prose is parsed.
  *

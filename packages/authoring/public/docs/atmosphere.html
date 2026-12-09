@@ -22,7 +22,7 @@
 <h2>What signing in lets you do</h2>
 <ul>
   <li><strong>Publish timelines</strong> — your timeline is stored as a record in your PDS. You can edit it from anywhere.</li>
-  <li><strong>Share your timelines</strong> — for casual users, signing in is really the only way to let other people see your timeline. You can get a direct link or an embed code just like in the original version of TimelineJS.</li>
+  <li><strong>Share your timelines</strong> — you must sign in to publish your timeline on our system. You can get a direct link or an embed code just like in the original version of TimelineJS. No one needs to sign in to read your published timeline, and, at this time, we don't provide any way for you to limit who can see it.</li>
   <li><strong>Upload media</strong> — images, audio, and video are stored as blobs on your PDS alongside the timeline record that references them.</li>
   <li><strong>Browse media from other apps</strong> — if you use Atmosphere apps that store photos or audio in your PDS, you can pick that media directly when editing a slide. If there's an app you use that we don't support, <a href="https://github.com/NUKnightLab/timeline-ng/issues" target="_blank" rel="noopener">let us know</a> and we'll try to add it!</li>
   </ul>
@@ -56,7 +56,7 @@
 <p>More Atmosphere apps and providers are launching all the time — or you can self-host your own PDS. And you can change your mind later: your ability to move is fundamental to the protocol and there are tools that make it really easy.</p>
 <div class="callout">
   Once you have an account, sign in from the top-right corner of the editor. You'll be
-  redirected to your PDS to authorize the editor, then returned here.
+  redirected to your PDS to authorize the editor, then returned here. We never see your password.
 </div>
 
 <h2>Apps that work with this editor</h2>
@@ -81,10 +81,27 @@
 
 <h2>Privacy and data ownership</h2>
 <p>
-  Knight Lab does not store your timeline data, your
-  uploaded media, or your credentials. Whether or not you sign-in, the timeline you are editing is kept in your browser until you delete it. If you sign in, your browser talks directly to your server to get permission to publish your timeline and uploads to the atmosphere. We don't keep any record that you've used our tool.
+  Knight Lab does not store your credentials, and for a timeline you are working on by
+  yourself, we do not store your timeline data or your uploaded media either. Whether or
+  not you sign in, the timeline you are editing is kept in your browser until you delete
+  it. If you sign in, your browser talks directly to your server to get permission to
+  publish your timeline and uploads to the atmosphere. We don't keep any record that
+  you've used our tool.
 </p>
 <p>
-  But: note that timelines you publish to the Atmosphere are readable by anyone and it's not very hard for people to discover your timelines if they want to. The Atmosphere doesn't currently support private or semi-private content yet, although they are working on it, and we are following the work closely. <p>
-    <p>If strong privacy or anonymity are important to you, you should export the JSON from our editor and look into <a href="./docs.html#self-hosting" target="_blank" rel="noopener">self-hosting</HelpLink>.
-</</p>
+  Sharing a timeline for collaboration is the exception, and it is a real one. Several
+  people cannot edit the same thing at once without somewhere in the middle to do it, so
+  a shared draft and any media uploaded to it are held on a Knight Lab server for as long
+  as the timeline is shared. <a href="./docs.html#collaboration">Working together</a>
+  explains what that means before you decide to share.
+</p>
+<p>
+  But: note that timelines you publish to the Atmosphere are readable by anyone and it's
+  not very hard for people to discover your timelines if they want to. The Atmosphere
+  doesn't currently support private or semi-private content yet, although they are
+  working on it, and we are following the work closely.
+</p>
+<p>
+  If strong privacy or anonymity are important to you, you should export the JSON from
+  our editor and look into <a href="./docs.html#self-hosting">self-hosting</a>.
+</p>
