@@ -959,5 +959,44 @@ disappears turns undo into a broken image. It wants a grace period, which
 means remembering when a CID was last referenced rather than only whether it
 is referenced now.
 
-Not urgent while nothing is in production, which is why it is written down
-rather than built.
+Not urgent while no one is using this in production, which is why it is
+written down rather than built. The clock on it starts at the first pilot,
+not at the Worker deploy.
+
+
+## Production is deployed, and waiting on one re-consent (2026-12-09)
+
+`timeline-collab-production` serves `drafts.knightlab.com`. Everything the
+server side of a pilot needs is now live and verified from outside:
+
+- `GET /.well-known/did.json` returns the `did:web:drafts.knightlab.com`
+  document with the `#collab` service entry, which is the audience the
+  `rpc:` scope names. A mismatch here is the failure [P27] warns about.
+- `POST /draft/.../unshare` unauthenticated gives 401 from the Worker.
+- A preflight from `https://timeline.knightlab.com` gets the CORS headers;
+  one from any other origin gets none.
+- The `knightlab-drafts-media` bucket was already there, created alongside
+  the staging one on 2026-12-07.
+
+**Production is not behind Cloudflare Access, and that is the difference
+that matters.** `GET /` returns the Worker's own 404 rather than a 302 to
+`knightlab.cloudflareaccess.com`. The three Access applications staging
+needed were never about collaboration; they were about `knilab.com` being
+gated as a whole, because it is the staff zone. None of that work carries
+over, and none of it needs repeating here.
+
+**What is left is a single deploy of the app, and it is a re-consent
+event.** The live `client-metadata.json` at `timeline.knightlab.com` still
+reads:
+
+    atproto repo:com.knightlab.timeline blob:*/*
+
+with no `rpc:` permission. `packages/authoring/public/client-metadata.prd.json`
+in the repo has carried the `rpc:` scope since `754c0f5`, so the next
+`scripts/deploy.sh prd` publishes it, and every existing user is asked to
+approve the new scope the next time their session needs authorizing — [P20],
+which staging went through without incident. Nothing collaborative works in
+production until that happens: the Worker is reachable but no client is
+minting tokens for it. The ordering is deliberate rather than accidental —
+the service has to exist and resolve before anyone consents to talking to
+it, which it now does.
