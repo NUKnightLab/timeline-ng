@@ -18,7 +18,20 @@ body {
   background: #1d1f21;
   border-bottom: 3px solid #df4e13;
   overflow: visible;
+  /*
+   * Stays put, because the way out of the docs lives here now. Scrolled away
+   * it was unfindable: there is no other exit on the page, and a reader deep
+   * in a long page would have to scroll back to the top to leave. Opaque
+   * already, so nothing shows through it.
+   */
+  position: sticky;
+  top: 0;
+  z-index: 10;
 }
+
+/* What the bar occupies, so the rail below can hold itself clear of it
+   without either of them having to know the other's measurements. */
+:root { --navbar-height: 38px; }
 
 .navbar-brand {
   text-decoration: none;
@@ -56,21 +69,47 @@ body {
 .docs-rail {
   /* Follows long pages down rather than scrolling away. */
   position: sticky;
-  top: 1.5rem;
+  /* Below the bar, which is sticky too: the old flat 1.5rem put the top of
+     the rail underneath it. */
+  top: calc(var(--navbar-height) + 1.5rem);
   align-self: start;
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
 }
 
-.docs-brand {
-  font-weight: 600;
+/*
+ * Pushed to the far end of the bar, which is what says it acts on the page
+ * rather than on anything beneath it. It leaves rather than closes: these
+ * docs open in a tab of their own, and `window.close()` only works on a tab
+ * the page itself opened — so for anyone arriving by a pasted link it did
+ * nothing at all, with no way to tell that from a click that missed.
+ */
+.navbar-close {
+  margin-left: auto;
   font-size: 0.85rem;
-  color: #df4e13;
+  font-weight: 400;
+  /* Against the dark bar, not the accent: #df4e13 on #1d1f21 is the same note
+     as the rule beneath it, so the link read as part of the chrome shouting
+     rather than as something to click. */
+  color: #b8b8b8;
+  white-space: nowrap;
+  /*
+   * Orangeline dresses every bare link: a gradient underline that is neither
+   * text-decoration nor a border, a text-shadow, uppercase, extra weight and
+   * letterspacing. All of it has to be named to be turned off — see
+   * `.docs-nav a` above, which learned the same lesson.
+   */
+  background-image: none;
   text-decoration: none;
+  text-shadow: none;
+  text-transform: none;
+  letter-spacing: normal;
   border-bottom: none;
+  margin-top: 0;
+  margin-bottom: 0;
 }
-.docs-brand:hover { color: #b93e0d; text-decoration: underline; }
+.navbar-close:hover { color: #fff; text-decoration: underline; text-shadow: none; }
 
 .docs-nav {
   display: flex;
@@ -151,6 +190,41 @@ li { margin-bottom: 0.35rem; }
 
 a { color: #df4e13; }
 a:hover { color: #b93e0d; }
+
+/*
+ * The name of something in the app, as the app spells it.
+ *
+ * Deliberately *not* a replica of the control. A convincing button in a
+ * document is a lie a reader can click, it announces as nothing to a screen
+ * reader, and its colours are a hand-copy of the app's that nothing keeps in
+ * step — the first restyle of a panel would leave the docs confidently
+ * showing a control that no longer exists.
+ *
+ * What this does instead is make control names catch the eye as a class, so
+ * a reader scanning for the thing to click finds every one of them, while
+ * nothing about it suggests it can be pressed.
+ */
+.ui {
+  font-size: 0.92em;
+  font-weight: 500;
+  white-space: nowrap;
+  padding: 0.05em 0.35em;
+  border: 1px solid #ddd9d4;
+  border-radius: 3px;
+  background: #f6f4f1;
+  color: #2c2c2c;
+  /* Orangeline reaches bare elements as well as links. */
+  text-shadow: none;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.callout .ui {
+  /* The callout's own tint is already warm; the default grey reads as a hole
+     punched in it. */
+  border-color: #eac5a8;
+  background: #fdf7f2;
+}
 
 .callout {
   background: #fdf1ea;

@@ -1,0 +1,134 @@
+<title>Working together — Timeline NG</title>
+
+<h1>Working together</h1>
+<p class="subtitle">How to invite someone into a timeline, and what changes once you do.</p>
+
+<h2>Inviting someone</h2>
+<p>
+  Open a timeline, then click on the "Collaborate button." In the sheet that opens, 
+  click <span class="ui">Invite collaborators</span>. The first time you
+  do this, the timeline becomes a shared one — that is the moment the change happens, not
+  the moment someone else arrives. After that you can invite people by their Atmosphere
+  handle and choose what each of them can do.
+</p>
+<ul>
+  <li><span class="ui">Can edit</span> — they can change anything in the timeline, the same as you.</li>
+  <li><span class="ui">Can read</span> — they can open it and follow along, but not change it.</li>
+</ul>
+<div class="callout">
+  Inviting somebody grants them access. It does not tell them. The atmosphere currently doesn't provide any
+  way for us to send messages, so send them the invite link yourself. Until they open that link once, the timeline will not appear in their own list.
+</div>
+
+<h2>Editing at the same time</h2>
+<p>
+  Everyone sees everyone else's changes as they are typed. There is no save button and no
+  taking turns: two people can work on the same slide at once, and the editor merges what
+  you each do.
+</p>
+<p>
+  Your own work is also kept in your browser as you go. If you lose your connection, you
+  can keep editing — your changes are held locally and sent on when the connection comes
+  back. You do not need to copy anything out first, and you do not need to reload.
+</p>
+
+<h2>When something is wrong with the connection</h2>
+<p>
+  If edits stop moving between people, the editor will warn you. There are two kinds of message.
+</p>
+<ul>
+  <li>
+    <strong>A grey note</strong> means the problem is the network and the editor expects
+    to recover by itself. "Reconnecting", or "Can't reach the server right now." Your
+    edits are safe and will catch up when the network connection is restored.
+  </li>
+  <li>
+    <strong>A red note</strong> means the editor has stopped trying and needs you. It
+    always carries the button for whatever it is waiting on, so you never have to go
+    looking: <span class="ui">Sign in again</span> when your sign-in has lapsed,
+    <span class="ui">Grant permission</span> when your account has not given this editor
+    the access collaborating needs, and <span class="ui">Try again</span> when the
+    connection failed in a way that another attempt might fix.
+  </li>
+</ul>
+<p>
+  In every one of these cases the work you have already done is still on your own machine.
+  A disconnected editor is one that is not <em>sharing</em> your edits; it is not one that is losing them.
+</p>
+
+<h2>Who publishes, and where things are stored</h2>
+<p>
+  Only the owner can publish changes to a timeline.
+</p>
+<p>
+  This matters most for media. Once a timeline is shared, <em>everybody's</em> uploads go
+  to the shared draft rather than to anyone's own account — the owner's included — and it
+  is the owner's next publish that puts a copy in the owner's  <abbr title="Personal Data Server">PDS</abbr>. Before you share,
+  uploads go straight to your own account as usual.
+</p>
+<p>
+  In some (probably rare) cases, this could lead to surprises, if the owner's PDS has rules about media upload, like file size or type that don't get tested until publish-time.
+</p>
+
+<h2>Removing somebody</h2>
+<p>
+  The owner can change what a collaborator may do, or remove them, at any time from the
+  same panel. Removing takes effect immediately, including in the middle of a sentence
+  they are typing: their connection stops and the collaborator gets a notice in their timeline editor. Nothing they write after that reaches the
+  timeline—<strong>but</strong> if they are re-added, any changes they may have made will be picked up as soon as they re-open their editor.
+</p>
+<p>
+  What they already have stays with them, and removing them does not change that — see
+  <a href="./docs.html#collaboration/privacy">privacy, when a timeline is shared</a>.
+</p>
+
+<h2>Stopping sharing</h2>
+<p>
+  The owner can end the sharing at any time, from the same panel:
+  <span class="ui">Stop sharing this timeline</span>. It asks you to confirm, because it cannot
+  be undone.
+</p>
+<p>
+  Stopping deletes the shared copy and everything in it from our servers, and cuts
+  everyone you invited off from it — though not from what they already have, which is
+  theirs to keep (<a href="./docs.html#collaboration/privacy">privacy, when a timeline is
+  shared</a>). Your own copy stays in this browser and becomes an ordinary private timeline
+  again — if you had published it, it stays published, and you can go on editing and
+  publishing exactly as before.
+</p>
+<div class="callout">
+  One thing to do first: any images or audio added since you shared this timeline live
+  only in the shared copy until you publish — yours as much as anybody else's — and
+  stopping deletes them along with it. Publish once before you stop, and the media is
+  copied into your own account, where it belongs to you.
+</div>
+
+<h2 id="privacy">Privacy, when a timeline is shared</h2>
+<p>
+  An unshared timeline stays in your browser, and goes to your own PDS when you publish
+  it. Sharing changes that in two ways, and both are worth knowing before you invite
+  anybody.
+</p>
+<p>
+  <strong>It puts the draft on our server.</strong> Several people cannot edit the same
+  thing at once without somewhere in the middle to do it, so the draft and any media
+  uploaded to it are held on a Knight Lab server for as long as the timeline is shared.
+  The people who run that server can read it. There is no expiry date — we do not delete
+  shared drafts on a schedule — so it stays until you stop sharing, which is the only
+  thing that removes it. If you consider a collaboration finished, consider stopping sharing to clean up the loose ends.
+</p>
+<p>
+  <strong>It gives everyone you invite a copy.</strong> Their browser holds its own and
+  keeps it. Removing somebody, stopping sharing, deleting your own copy — none of it
+  reaches into anybody else's browser. Whatever they have already seen stays with them,
+  and they can go on editing it and publish their own version under their own name. This
+  is not a gap in this editor: any tool that syncs a document to the people you invite
+  works this way, and so does anybody who takes a screenshot.
+</p>
+<p>
+  So the useful way to think about inviting somebody is that you are giving them a copy,
+  not lending them one. If a timeline is sensitive enough that either of these is the
+  wrong trade, keep it unshared — and see
+  <a href="./docs.html#self-hosting">self-hosting</a>, which puts every part of this
+  under your own control.
+</p>
