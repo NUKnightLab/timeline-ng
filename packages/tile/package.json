@@ -1,0 +1,22 @@
+{
+  "name": "@timeline-ng/tile",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-tile.mjs samples/hello.json dist",
+    "build:tile": "node scripts/build-tile.mjs",
+    "typecheck": "svelte-check --tsconfig ./tsconfig.json && tsc --noEmit"
+  },
+  "dependencies": {
+    "@knight-lab/timeline-ng-core": "workspace:*",
+    "@knight-lab/timeline-ng": "workspace:*"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^5.0.0",
+    "svelte": "^5.0.0",
+    "svelte-check": "^4.0.0",
+    "typescript": "^5.7.0",
+    "vite": "^6.0.0"
+  }
+}

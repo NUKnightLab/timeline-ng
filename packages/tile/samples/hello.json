@@ -1,0 +1,15 @@
+{
+  "title": {
+    "text": {
+      "headline": "A Short History of Tiles",
+      "text": "<p>A tiny text-only timeline, used to check that the player renders inside a webtile.</p>"
+    }
+  },
+  "settings": { "fontPairing": "playfair" },
+  "events": [
+    { "start_date": { "year": 1989, "month": 3 }, "text": { "headline": "The Web is proposed", "text": "<p>A memo at CERN describes a global hypertext system.</p>" } },
+    { "start_date": { "year": 1993, "month": 1 }, "text": { "headline": "Mosaic", "text": "<p>The first browser to show images inline with text.</p>" } },
+    { "start_date": { "year": 2008, "month": 6 }, "text": { "headline": "Sandboxes", "text": "<p>Browsers get serious about isolating pages from one another.</p>" } },
+    { "start_date": { "year": 2026 }, "text": { "headline": "Web tiles", "text": "<p>Self-contained web apps, published as atproto records.</p>" } }
+  ]
+}
