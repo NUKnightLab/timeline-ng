@@ -37,6 +37,12 @@ If for some reason you don't want to use our public authoring tool, you can run 
 pnpm authoring        # → http://127.0.0.1:5173
 ```
 
+## Documentation
+
+[`docs/`](docs/) holds the design and history of this project — how collaborative editing works and
+why, the devnet setup, the release process. [`docs/README.md`](docs/README.md) says what each file
+is for.
+
 ## Local ATProto devnet
 
 When we started, we didn't want to publish to real atmosphere accounts. There may be times in the future where we need to go back to off-network development while we try new things. We are grateful to the [atproto-devnet project](https://github.com/OpenMeet-Team/atproto-devnet) for providing a setup that helps us do this.
