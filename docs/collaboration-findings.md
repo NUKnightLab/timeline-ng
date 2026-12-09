@@ -481,10 +481,14 @@ closes sockets with it. The helper that hibernates sockets instead,
 `evictDurableObject()`, hangs in this version of `@cloudflare/vitest-plugin`
 — on a bare idle room with no sockets at all, under both `webSockets`
 settings, so it is not something about this worker. Retry it when the plugin
-updates. Nothing here has run on Cloudflare's own infrastructure either,
-where eviction is their decision and the pauses are real ones; that still
-waits on there being an environment to deploy to, which is the same thing
-blocking `pnpm --filter @timeline-ng/collab deploy`.
+updates.
+
+*2026-12-09: the staging run below put the worker on Cloudflare's own
+infrastructure, and a room came back whole after half an hour with nothing
+attached. That closes the half of this that was about storage. It does not
+close the half that was about eviction, because a client cannot see whether
+an object was evicted or merely hibernating, and Cloudflare publishes no
+signal for it.*
 
 ## describeRepo only answers for repos its PDS hosts (2026-12-08)
 
@@ -853,3 +857,37 @@ author's words are already in the document while they type. A resync therefore r
 the same strings and changes nothing. The deferral protects the caret and selection, not
 the text — and a field whose value genuinely moves underneath the author is one somebody
 else is editing, which field-level last-write-wins settles whatever the window is.
+
+## The staging run, end to end (2026-12-09)
+
+Ten checks over two days against `timeline.knilab.com/ng/`, two people, two
+browsers, real network. Writing down what it established, because the value of
+a test run is mostly in what it lets you stop worrying about.
+
+**Held up.** Publish state replicates to a collaborator with no reload. Media
+crosses in both directions, including a 10.8 MB file. A room idle for 32
+minutes still carries an edit. A token rolling over at its hour costs a moment
+and nothing else. A room with every tab closed for 31 minutes comes back whole.
+Removing a collaborator mid-keystroke drops them cleanly and leaves them there,
+rather than retrying in silence — the 4403 path, and the one most exposed to
+the close-code change that went in the day before.
+
+**Did not hold up, and was fixed in the run.** Two of the ten failed first
+time, both in the connection notes rather than in sync: a token's expiry read
+as a dead session, and a dropped network read as a lapsed sign-in. Neither lost
+an edit. Both told the author something false about why their work had stopped
+moving, which is its own kind of damage — an author who believes their sign-in
+has lapsed goes and signs in again, which fixes nothing and costs them the
+belief that the app knows what is happening to it.
+
+**What the run cannot tell us.** Whether a Durable Object was evicted from
+memory or was only hibernating; the client sees the same thing either way. So
+the cold-start check is evidence that stored state round-trips, not proof that
+a cold start happened. The distinction matters only if this misbehaves in
+production, at which point it is worth remembering that it was never actually
+measured.
+
+**Left untested, deliberately.** Owner-side publishing from an account whose
+PDS has no blob support. A collaborator needs none — their media goes to the
+room's R2 and the owner's publish is what re-uploads it — so `pds.rip` is fine
+on the collaborator side and unknown on the owner side.
