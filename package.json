@@ -11,6 +11,7 @@
     "authoring": "pnpm --filter @timeline-ng/authoring dev",
     "authoring:devnet": "pnpm --filter @timeline-ng/authoring dev:devnet",
     "embed": "pnpm --filter @timeline-ng/embed dev",
+    "tile": "node packages/tile/bin/timeline-ng-tile.mjs",
     "og-preview": "pnpm --filter @timeline-ng/og-preview dev",
     "contrast-lab": "pnpm --filter @timeline-ng/contrast-lab dev",
     "typecheck": "pnpm -r typecheck",

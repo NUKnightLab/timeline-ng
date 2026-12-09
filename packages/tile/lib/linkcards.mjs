@@ -74,7 +74,7 @@ async function lookup(url, host) {
 }
 
 /** Returns { html, thumbnail?: boolean, looked: boolean } for one remote URL. */
-export async function makeLinkCard(url, outDir) {
+export async function makeLinkCard(url, outDir, { fallbackTitle } = {}) {
   const host = new URL(url).hostname.replace(/^www\./, '');
   const provider = PROVIDERS.find(([re]) => re.test(host))?.[1] ?? host;
 
@@ -86,7 +86,7 @@ export async function makeLinkCard(url, outDir) {
     try { thumbPath = (await saveImage(info.thumbnail, outDir, MAX_THUMB_BYTES)).path; } catch (e) { info.thumbError = e.message; }
   }
 
-  const title = (info.title || '').trim();
+  const title = (info.title || fallbackTitle || '').trim();
   const html =
     `<a class="tl-linkcard" href="${esc(url)}">` +
     (thumbPath ? `<span class="tl-linkcard__thumb"><img src="${thumbPath}" alt=""></span>` : '') +

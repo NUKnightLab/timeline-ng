@@ -63,7 +63,7 @@ remote load.
   link-out card: a title and thumbnail looked up now (oEmbed, the Wikipedia REST summary, or `og:`
   tags), with the thumbnail saved into `media/`. The card is an `<a>` rendered by the player as
   embed-markup and styled by `src/linkcard.css`. Lookups fail soft to a plainer card.
-- Network-dependent embed markup (an iframe) is dropped with a warning; plain markup is kept.
+- An `<iframe>` embed becomes a link card for its `src` (YouTube and Vimeo embed URLs are mapped back to the watch page, and the iframe's `title` is the fallback card title). Plain markup such as a pull-quote is kept. `<object>`/`<embed>` and markup with a remote `src` are dropped with a warning, since there is nothing to link to.
 
 Pass `--no-bundle-images` to turn the image copying off — images then become link cards instead.
 Copying a third-party image republishes it under the author's identity; hotlinking was already

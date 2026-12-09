@@ -9,6 +9,7 @@ Svelte 5 + TypeScript monorepo (pnpm workspaces). Run everything from the repo r
 | `pnpm authoring` | Authoring app against real ATProto (Bluesky etc.) | http://127.0.0.1:5173 |
 | `pnpm authoring:devnet` | Authoring app against the local devnet PDS (start devnet first) | http://127.0.0.1:5173 |
 | `pnpm embed` | Embed/player page: `?src=at://…` or `?src=https://…`, or `?preview` + `postMessage` | http://127.0.0.1:5200 |
+| `pnpm tile <timeline.json \| at://…> [outDir]` | Build a timeline into a webtile directory (needs the network; run `pnpm --filter @knight-lab/timeline-ng-tile build` once first). Preview in Blastile, publish with `atile`. See `packages/tile/README.md` | |
 | `pnpm og-preview` | Cloudflare worker (wrangler dev) for share-link OG cards | |
 | `pnpm dev:og` | core watch + embed + og-preview together | |
 | `pnpm contrast-lab` | Theme contrast audit tool | http://127.0.0.1:5310 |

@@ -19,15 +19,17 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { makeLinkCard } from '../lib/linkcards.mjs';
 import { bundleImage, isBundleable } from '../lib/images.mjs';
+import { loadSource, isRemoteSource } from '../lib/source.mjs';
 import { localizeCss } from '../lib/css.mjs';
 import { loadPairingFonts, loadGoogleFont, tokenOverrides } from '../lib/fonts.mjs';
 
 const pkgRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const templateDir = path.join(pkgRoot, 'template');
 
-const USAGE = `usage: timeline-ng-tile <timeline.json> [outDir] [options]
+const USAGE = `usage: timeline-ng-tile <timeline> [outDir] [options]
 
-  timeline.json        a timeline in the TimelineJS format
+  timeline             a timeline.json file, an at://did-or-handle/collection/rkey record
+                       on a PDS, or an https:// URL serving timeline JSON
   outDir               where to write the tile (default: <timeline>-tile)
   --no-bundle-images   don't copy remote images into the tile; they become link cards
   --heading-font NAME  use a Google Fonts family for headlines (downloaded into the tile)
@@ -66,12 +68,13 @@ const fail = msg => {
   process.exit(1);
 };
 
-const input = path.resolve(inputArg);
-const outDir = path.resolve(outArg ?? `${path.basename(input, path.extname(input))}-tile`);
+const remote = isRemoteSource(inputArg);
+const input = remote ? inputArg : path.resolve(inputArg);
+const outDir = path.resolve(outArg ?? (remote ? 'timeline-tile' : `${path.basename(input, path.extname(input))}-tile`));
 
 let timeline;
 try {
-  timeline = JSON.parse(await readFile(input, 'utf8'));
+  timeline = remote ? await loadSource(inputArg) : JSON.parse(await readFile(input, 'utf8'));
 } catch (e) {
   fail(`could not read ${inputArg}: ${e.message}`);
 }
@@ -136,9 +139,9 @@ const warn = (what, url, why) => console.warn(`  ${what}: ${url}${why ? ` (${why
    is bundled; anything else (a color is untouched) has nothing to link to. */
 for (const slide of [timeline.title, ...(timeline.events ?? []), timeline.settings]) {
   const bg = slide?.background;
-  if (!bg?.url || bg.blobRef || !isRemote(bg.url)) continue;
+  if (!bg?.url || !isRemote(bg.url)) continue;
   try {
-    if (!bundleImages || !isBundleable(bg.url)) throw new Error(bundleImages ? 'not an image URL' : 'bundling off');
+    if (!bundleImages || !(isBundleable(bg.url) || bg.mimeType?.startsWith('image/') || bg.blobRef)) throw new Error(bundleImages ? 'not an image URL' : 'bundling off');
     const img = await bundleImage(bg.url, outDir);
     console.log(`  background bundled: ${bg.url.slice(0, 80)} → ${img.path} (${(img.bytes / 1024).toFixed(0)} KiB)`);
     bg.url = img.path;
@@ -152,26 +155,53 @@ for (const slide of [timeline.title, ...(timeline.events ?? []), timeline.settin
 
 for (const slide of [timeline.title, ...(timeline.events ?? [])]) {
   const m = slide?.media;
-  if (!m || m.blobRef) continue;
-  const url = m.url?.trim();
+  const url = m?.url?.trim();
   if (!url) continue;
+  /* Media uploaded through the authoring app (a blobRef, hydrated to a getBlob
+     URL by lib/source.mjs). Images are bundled below. Anything else has no page
+     to link to, and bundling video/audio/pdf is not built yet. */
+  if (m.blobRef && !m.mimeType?.startsWith('image/')) {
+    warn('dropping uploaded', `${m.mimeType ?? 'file'} (not bundled yet)`);
+    delete slide.media;
+    dropped++;
+    continue;
+  }
+  let target = url;
+  let fallbackTitle;
   if (url.startsWith('<')) {
-    /* Plain markup (a pull-quote) is fine as it is. Markup that needs the
-       network (an iframe, a remote src) has no URL to link to; drop it.
-       Scripts are stripped by the player's sanitizer, so a tweet's
-       blockquote survives as its text. */
-    if (/<(iframe|object|embed)\b|\bsrc=["']?(https?:)?\/\//i.test(url)) {
+    /* An iframe has a src: that is the page to link to. Embed URLs
+       (youtube.com/embed/ID, player.vimeo.com/video/ID) are mapped back to the
+       page a person would visit, which is also what oEmbed understands.
+       Other markup (a pull-quote) is fine as it is, unless it needs the
+       network, in which case there is nothing to link to. Scripts are stripped
+       by the player's sanitizer, so a tweet's blockquote survives as its text. */
+    const frame = url.match(/<iframe\b[^>]*\bsrc=["']([^"']+)["']/i);
+    if (frame) {
+      target = frame[1].startsWith('//') ? `https:${frame[1]}` : frame[1];
+      target = target
+        .replace(/^https?:\/\/(?:www\.)?youtube(?:-nocookie)?\.com\/embed\/([\w-]+).*$/i, 'https://www.youtube.com/watch?v=$1')
+        .replace(/^https?:\/\/player\.vimeo\.com\/video\/(\d+).*$/i, 'https://vimeo.com/$1');
+      fallbackTitle = url.match(/<iframe\b[^>]*\btitle=["']([^"']+)["']/i)?.[1];
+      if (!isRemote(target)) {
+        warn('dropping iframe with a relative or non-http src', target);
+        delete slide.media;
+        dropped++;
+        continue;
+      }
+    } else if (/<(object|embed)\b|\bsrc=["']?(https?:)?\/\//i.test(url)) {
       warn('dropping network-dependent embed markup', '(no URL to link to)');
       delete slide.media;
       dropped++;
+      continue;
+    } else {
+      continue;
     }
-    continue;
   }
-  if (!isRemote(url)) continue;
+  if (!isRemote(target)) continue;
 
   /* An image we can fetch becomes part of the tile. If that fails (or is
      switched off) it falls through to a link-out card like any other embed. */
-  if (bundleImages && isBundleable(url)) {
+  if (target === url && bundleImages && (isBundleable(url) || m.mimeType?.startsWith('image/'))) {
     try {
       const img = await bundleImage(url, outDir);
       console.log(`  image bundled: ${url.slice(0, 80)} → ${img.path} (${(img.bytes / 1024).toFixed(0)} KiB)`);
@@ -182,7 +212,7 @@ for (const slide of [timeline.title, ...(timeline.events ?? [])]) {
       warn('could not bundle image, using a link card', url, e.message);
     }
   }
-  const card = await makeLinkCard(url, outDir);
+  const card = await makeLinkCard(target, outDir, { fallbackTitle });
   const note = card.error ? ` (${card.error})` : '';
   console.log(`  card: ${card.provider} — ${card.title || '(no title)'}${card.hasThumb ? ' + thumbnail' : ''}${note}`);
   slide.media = { url: card.html, caption: m.caption, credit: m.credit };
