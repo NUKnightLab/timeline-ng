@@ -25,8 +25,10 @@ Room A started ~14:23. Eviction check due ~14:58, token boundary ~15:18.
 - [ ] **6. Network drop.** *2026-12-08: FAILED. Wifi off gave "your sign-in needs
       renewing" — `navigator.onLine` was still true, so the alarming branch won.
       Rewritten to need a 401/403 from the PDS before it says that; everything else,
-      a thrown fetch included, is now `unreachable`. Re-run after the next deploy.* Wifi off mid-edit for a minute, then back. Expect the grey
-      "You are offline" note with no button, clearing by itself on return, and the
+      a thrown fetch included, is now `unreachable`. Re-run after the next deploy.*
+      *2026-12-09: the fix is on staging (`index-CUvPJeVm.js`). Ready to re-run.*
+      Wifi off mid-edit for a minute, then back. Expect the grey "Can't reach the
+      server right now" note with no button, clearing by itself on return, and the
       offline edits merging rather than diverging.
 - [ ] **7. Removal mid-session.** Owner removes a collaborator who is typing. Should
       stop cleanly on 4403 rather than retry in silence. This is the close-code path
@@ -43,8 +45,16 @@ Room A started ~14:23. Eviction check due ~14:58, token boundary ~15:18.
       3000-second token, with nothing visible. The message that trips the close is
       discarded by the room, so what carried the edit was Yjs resyncing on the new
       socket — no loss, a moment's delay.*
-- [ ] **10. Cold start.** Close every room A tab, wait 30 minutes, reopen. Document
+- [x] **10. Cold start.** Close every room A tab, wait 30 minutes, reopen. Document
       intact, collaborator list and roles right?
+      *2026-12-09: PASSED. A fresh timeline was promoted, given a title slide and one
+      event, and every tab closed at 10:31; reopened 11:02 with everything as expected.
+      An empty room would have proved nothing, which is why it was given content first.*
+      *What this does and doesn't show: the document survived 31 minutes with no socket
+      attached, which covers hibernation for certain. Whether the DO was also evicted
+      from memory is not observable from the client — Cloudflare gives no signal for it
+      and the timing is theirs, not ours. So this is evidence the stored state is being
+      written and read back, not proof that a cold start was exercised.*
 
 ## Found off the list
 
