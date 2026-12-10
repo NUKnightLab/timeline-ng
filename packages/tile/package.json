@@ -15,7 +15,7 @@
   },
   "type": "module",
   "bin": {
-    "timeline-ng-tile": "./bin/timeline-ng-tile.mjs"
+    "timeline-ng-tile": "bin/timeline-ng-tile.mjs"
   },
   "files": [
     "bin",
