@@ -1,11 +1,12 @@
-# @timeline-ng/tile
+# @knight-lab/timeline-ng-tile
 
-Turns a `timeline.json` into a [webtile](https://webtil.es/llms.txt) source directory. Needs only
-Node 18+.
+Turns a timeline into a [webtile](https://webtil.es/) source directory. Needs only Node 18+.
 
 ```sh
 npx @knight-lab/timeline-ng-tile timeline.json [outDir] [--no-bundle-images] [--heading-font NAME] [--body-font NAME] [--css theme.css]
 ```
+
+In place of `timeline.json` you can also specify the `at://` URL of a published timeline. You can find that URL from the 'share' sheet of the [Timeline authoring tool](https://timeline.knightlab.com/ng/)
 
 `outDir` defaults to `<timeline>-tile`. The build needs the network (fonts, images, link-card lookups). Then preview it in [Blastile](https://make.webtil.es/)
 ("Watch tile dir…") and publish with [`atile`](https://webtil.es/llms.txt):
@@ -15,11 +16,24 @@ npx -p @dasl/tiles atile login
 npx -p @dasl/tiles atile publish -s timeline-tile
 ```
 
-## Working on this package
+Check out https://appmosphe.re/ for an index of all kinds of tiles (not just timelines) that people have published. And note that if you publish a timeline tile to your PDS, it will get indexed on this page!
 
-`pnpm build` prebuilds the player into `template/` and writes `lib/fonts.json` (both gitignored),
-which is why the published CLI needs no bundler and is only ~80 KB. After changing the player, core, or `src/`, rebuild the template; then
-`pnpm sample` builds `samples/hello.json` into `dist/`.
+## From a checkout of this repo
+
+The same command, run from the repo root with `pnpm tile` in place of `npx @knight-lab/timeline-ng-tile`.
+It takes the same arguments:
+
+```sh
+pnpm --filter @knight-lab/timeline-ng-tile build     # once, and again after changing the player, core or this package's src/
+pnpm tile timeline.json [outDir] [--css theme.css] ...
+```
+
+The build step prebuilds the player into `template/` and writes `lib/fonts.json` (both gitignored). The
+CLI copies that template rather than bundling anything itself, which is why the published package needs
+no bundler and is only ~80 KB. If you change [the player](https://github.com/NUKnightLab/timeline-ng/tree/main/packages/player) and skip the rebuild, `pnpm tile` keepsproducing tiles with the old player.
+
+`pnpm --filter @knight-lab/timeline-ng-tile sample` builds `samples/hello.json` into `dist/`, a quick way
+to check a change.
 
 ## How it works
 
@@ -69,5 +83,6 @@ Pass `--no-bundle-images` to turn the image copying off — images then become l
 Copying a third-party image republishes it under the author's identity; hotlinking was already
 their responsibility, but the author should choose it.
 
-The bundle still carries the player's Bluesky/SoundCloud/Wikipedia card code; it is unreachable once
-remote media is gone. See `docs/roadmap.md`, "Publish a timeline as a webtile".
+The tile build compiles out the player's live-card code (Bluesky, SoundCloud, Wikipedia, Flickr, Twitter
+fetchers) via the `__TL_REMOTE_CARDS__` build constant, so the bundle makes no network requests of its
+own. The builder checks the output and fails if a remote load turns up.

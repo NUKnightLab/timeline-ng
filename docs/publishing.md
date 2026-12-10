@@ -1,11 +1,19 @@
 # Publishing @knight-lab/timeline-ng-core and @knight-lab/timeline-ng
 
-This repo publishes two packages to npm:
+This repo publishes three packages to npm:
 
 - `@knight-lab/timeline-ng-core` (`packages/core`) — media resolution, schema,
   and other framework-agnostic logic.
 - `@knight-lab/timeline-ng` (`packages/player`) — the Svelte player, which
   depends on core.
+- `@knight-lab/timeline-ng-tile` (`packages/tile`) — the `npx` command-line tool
+  that builds a timeline into a webtile. It has no runtime dependencies: the
+  player is prebuilt into its gitignored `template/` by `pnpm build`, which is
+  why the workflow's build step must run before its publish step. Tag it
+  `tile-v*.*.*`. Before the first release, create the package's Trusted
+  Publisher entry on npmjs.com (npm can't do that for a name that doesn't exist
+  yet, so the very first publish may need `npm publish` from a logged-in
+  machine, once, with `--access public`).
 
 `packages/authoring` and `packages/embed` are `"private": true` and are never
 published to npm — they're built and deployed directly from source. See
