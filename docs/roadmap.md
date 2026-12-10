@@ -418,11 +418,28 @@ bury everything else. What is left before a pilot is in the opening of
 ## 3. Atmosphere integrations (raised 2026-12-06)
 
 Three ideas for connecting timeline-ng to other things in the ATmosphere. All three are
-candidates, not commitments. The webtile entry has been through a design pass and its two
-blocking decisions are made; the other two each still have a decision to make before they can
-be estimated.
+candidates, not commitments. The webtile entry shipped as a command-line tool (below); the
+other two each still have a decision to make before they can be estimated.
 
-### Publish a timeline as a webtile — Medium-High value, Medium complexity
+### Publish a timeline as a webtile — shipped as a CLI; authoring UI deferred
+
+**Status (2026-12-10).** `npx @knight-lab/timeline-ng-tile timeline.json` builds a timeline
+into a tile directory, which `atile` publishes to a PDS. It is in `packages/tile` (see its
+README), published to npm, and released by `tile-v*.*.*` tags. It does everything described
+below: bundles images and backgrounds, turns embeds into link cards, downloads fonts at build
+time, accepts custom CSS, reads `at://` timelines, and compiles the player's live-card code
+out of the bundle. The Women in Computing example is published to the knightlab PDS.
+
+**Deferred: a "publish as tile" action in the authoring app.** Tiles are still too obscure to
+justify the UI, so the one-liner is the path for now. Revisit if tile adoption grows. The
+asset-walker idea below is still shared with the backup/export feature.
+
+Not done: non-image blobs (uploaded video, audio, PDF) are dropped rather than bundled;
+Wikipedia cards link out instead of being snapshotted; the PDS blob and record size limits are
+unmeasured; and a tile `sizing` smaller than the 640×480 default still depends on the player
+degrading gracefully at small sizes.
+
+The design notes below are the original reasoning, kept for the decisions in them.
 
 A [webtile](https://webtil.es/llms.txt) is a self-contained web app packaged as an atproto
 record (`ing.dasl.masl`) and rendered by a host in a sandboxed frame. The appeal is obvious:
