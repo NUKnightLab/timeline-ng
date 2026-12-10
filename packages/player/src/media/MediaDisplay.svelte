@@ -1,6 +1,6 @@
 <script lang="ts">
   import { resolveMedia, type ResolvedMedia } from '@knight-lab/timeline-ng-core';
-  import { getLocale, getMessage } from '@knight-lab/timeline-ng-core';
+  import { REMOTE_CARDS, getLocale, getMessage } from '@knight-lab/timeline-ng-core';
   import { sanitizeHtml } from '../lib/sanitize.js';
   import type { TLMedia } from '@knight-lab/timeline-ng-core';
 
@@ -203,32 +203,32 @@
   // ── Per-type derived promises ──────────────────────────────────────────────
 
   let flickrPromise = $derived(
-    resolved.kind === 'flickr'
+    REMOTE_CARDS && resolved.kind === 'flickr'
       ? fetchFlickrOEmbed(resolved.photoUrl)
       : null
   );
   let soundcloudPromise = $derived(
-    resolved.kind === 'soundcloud'
+    REMOTE_CARDS && resolved.kind === 'soundcloud'
       ? fetchSoundCloudOEmbed(resolved.trackUrl)
       : null
   );
   let blueskyPromise = $derived(
-    resolved.kind === 'bluesky'
+    REMOTE_CARDS && resolved.kind === 'bluesky'
       ? fetchBlueskyPost(resolved.handle, resolved.postId)
       : null
   );
   let twitterPromise = $derived(
-    resolved.kind === 'twitter'
+    REMOTE_CARDS && resolved.kind === 'twitter'
       ? fetchTwitterOEmbed(resolved.tweetUrl)
       : null
   );
   let wikipediaPromise = $derived(
-    resolved.kind === 'wikipedia'
+    REMOTE_CARDS && resolved.kind === 'wikipedia'
       ? fetchWikipediaSummary(resolved.language, resolved.articleTitle)
       : null
   );
   let wikiImagePromise = $derived(
-    resolved.kind === 'wikipediaimage'
+    REMOTE_CARDS && resolved.kind === 'wikipediaimage'
       ? fetchWikipediaImage(resolved.fileTitle, resolved.language)
       : null
   );
@@ -317,7 +317,7 @@
     ></iframe>
   </div>
 
-{:else if resolved.kind === 'soundcloud' && soundcloudPromise}
+{:else if REMOTE_CARDS && resolved.kind === 'soundcloud' && soundcloudPromise}
   {#await soundcloudPromise}
     <div class="tl-media tl-media--soundcloud tl-media--loading" aria-busy="true">
       <span>{getMessage(tl, 'loading')}</span>
@@ -363,7 +363,7 @@
     ></iframe>
   </div>
 
-{:else if resolved.kind === 'flickr' && flickrPromise}
+{:else if REMOTE_CARDS && resolved.kind === 'flickr' && flickrPromise}
   {#await flickrPromise}
     <div class="tl-media tl-media--loading" aria-busy="true">
       <span>{getMessage(tl, 'loading')}</span>
@@ -378,7 +378,7 @@
     </div>
   {/await}
 
-{:else if resolved.kind === 'bluesky' && blueskyPromise}
+{:else if REMOTE_CARDS && resolved.kind === 'bluesky' && blueskyPromise}
   {#await blueskyPromise}
     <div class="tl-media tl-media--bluesky tl-media--loading" aria-busy="true">
       <span>{getMessage(tl, 'loading')}</span>
@@ -451,7 +451,7 @@
     </div>
   {/await}
 
-{:else if resolved.kind === 'twitter' && twitterPromise}
+{:else if REMOTE_CARDS && resolved.kind === 'twitter' && twitterPromise}
   {#await twitterPromise}
     <div class="tl-media tl-media--twitter tl-media--loading" aria-busy="true">
       <span>{getMessage(tl, 'loading')}</span>
@@ -484,7 +484,7 @@
     </a>
   </div>
 
-{:else if resolved.kind === 'wikipedia' && wikipediaPromise}
+{:else if REMOTE_CARDS && resolved.kind === 'wikipedia' && wikipediaPromise}
   {#await wikipediaPromise}
     <div class="tl-media tl-media--wikipedia tl-media--loading" aria-busy="true">
       <span>{getMessage(tl, 'loading')}</span>
@@ -517,7 +517,7 @@
     </div>
   {/await}
 
-{:else if resolved.kind === 'wikipediaimage' && wikiImagePromise}
+{:else if REMOTE_CARDS && resolved.kind === 'wikipediaimage' && wikiImagePromise}
   {#await wikiImagePromise}
     <div class="tl-media tl-media--loading" aria-busy="true">
       <span>{getMessage(tl, 'loading')}</span>

@@ -20,6 +20,8 @@ export default defineConfig({
       '@knight-lab/timeline-ng': `${root}../player/src/index.ts`,
     },
   },
+  // A tile has no network at runtime, so drop the code that fetches live cards.
+  define: { __TL_REMOTE_CARDS__: 'false' },
   base: './',
   publicDir: false,
   build: {

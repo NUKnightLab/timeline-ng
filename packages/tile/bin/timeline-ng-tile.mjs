@@ -277,20 +277,14 @@ const loaders = [
   /@import\s+["']https?:\/\//gi,
   /\b(?:fetch|import)\(\s*["'`]https?:\/\//gi,
 ];
-/* html/css hits are fatal: they load on every run. JS hits are the player's
-   media-card code (Bluesky, SoundCloud, Wikipedia), which can only run for
-   remote media, and that was dropped above. Reported, not fatal. */
+/* Every hit is fatal. The player's live-card code is compiled out of the tile
+   build (see REMOTE_CARDS in core), so a fetch of a URL here is a regression. */
 const problems = [];
-const deadCode = new Set();
 for (const f of await walk(outDir)) {
   if (!/\.(html|css|js)$/.test(f)) continue;
   const text = await readFile(f, 'utf8');
   for (const re of loaders) for (const m of text.matchAll(re)) {
-    if (f.endsWith('.js')) {
-      deadCode.add(text.slice(m.index, m.index + 60).match(/https?:\/\/(?:\$\{[^}]*\}\.)?[^/`"'$]*/)?.[0] ?? m[0]);
-    } else {
-      problems.push(`${path.relative(outDir, f)}: ${m[0].slice(0, 80)}`);
-    }
+    problems.push(`${path.relative(outDir, f)}: ${m[0].slice(0, 80)}`);
   }
 }
 
@@ -299,9 +293,6 @@ let bytes = 0;
 for (const f of files) bytes += (await stat(f)).size;
 console.log(`tile "${manifest.name}" → ${outDir}`);
 console.log(`  ${files.length} files, ${(bytes / 1024).toFixed(0)} KiB${fontFiles ? `, ${fontFiles} font/css files` : ''}${bundled ? `, ${bundled} images bundled` : ''}${carded ? `, ${carded} link cards` : ''}${dropped ? `, ${dropped} dropped` : ''}`);
-if (deadCode.size) {
-  console.log(`  note: bundle still contains unreachable fetches to ${[...deadCode].join(', ')}`);
-}
 if (problems.length) {
   console.error('\nremote loads found; a tile cannot make these requests:');
   for (const p of problems) console.error(`  ${p}`);

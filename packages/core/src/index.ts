@@ -32,5 +32,6 @@ export type { FontPairing, FontPairingId } from './fonts.ts';
 export type { TLLocale } from './i18n/index.ts';
 
 export { resolveMedia, pickSlideImageUrl } from './resolver.ts';
+export { REMOTE_CARDS } from './remote.ts';
 export type { ResolvedMedia } from './resolver.ts';
 export { canResolveBackgroundImage, resolveBackgroundImageUrl } from './background.ts';

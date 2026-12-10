@@ -1,5 +1,6 @@
 import type { TLMedia } from './types.ts';
 import { resolveMedia } from './resolver.ts';
+import { REMOTE_CARDS } from './remote.ts';
 
 type BackgroundMediaInput = Pick<TLMedia, 'url' | 'mimeType' | 'alt' | 'caption'>;
 
@@ -97,12 +98,12 @@ async function resolveBackgroundImageUrlUncached(media: BackgroundMediaInput): P
     return verifyImageSrc(resolved.src);
   }
 
-  if (resolved.kind === 'wikipediaimage') {
+  if (REMOTE_CARDS && resolved.kind === 'wikipediaimage') {
     const src = await fetchWikimediaImageSrc(resolved.fileTitle, resolved.language);
     return verifyImageSrc(src);
   }
 
-  if (resolved.kind === 'flickr') {
+  if (REMOTE_CARDS && resolved.kind === 'flickr') {
     const photo = await fetchFlickrOEmbed(resolved.photoUrl);
     if (!photo.url) return null;
     return verifyImageSrc(photo.url);
