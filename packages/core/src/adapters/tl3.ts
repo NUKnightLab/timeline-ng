@@ -45,8 +45,16 @@ function adaptMedia(m: unknown): TLMedia | undefined {
   const obj = m as Record<string, unknown>;
   const url = toStr(obj['url']);
   if (!url) return undefined;
+  /*
+   * Carried through because a PDS blob URL has no file extension, so the
+   * resolver can only recognise it as an image or video from the MIME type.
+   * Without this, media in a timeline-ng file (or one made from repo records)
+   * stopped rendering as media on re-import. Only media MIME types are kept.
+   */
+  const mime = toStr(obj['mimeType']);
   return {
     url,
+    ...(mime && /^(image|audio|video)\//.test(mime) ? { mimeType: mime } : {}),
     caption: toStr(obj['caption']),
     credit: toStr(obj['credit']),
     thumbnail: toStr(obj['thumbnail']),

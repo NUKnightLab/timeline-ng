@@ -134,3 +134,15 @@ describe('fromTL3 slide ids', () => {
     expect(tl.events[0].unique_id).toBe('kept-id');
   });
 });
+
+describe('media mimeType passthrough', () => {
+  const blob = 'https://pds.example/xrpc/com.atproto.sync.getBlob?did=did%3Aplc%3Aabc&cid=bafk';
+  it('keeps a media mimeType, which extensionless blob URLs depend on', () => {
+    const tl = fromTL3({ events: [{ start_date: { year: 2000 }, media: { url: blob, mimeType: 'image/png' } }] });
+    expect(tl.events[0]!.media?.mimeType).toBe('image/png');
+  });
+  it('drops a mimeType that is not a media type', () => {
+    const tl = fromTL3({ events: [{ start_date: { year: 2000 }, media: { url: blob, mimeType: 'text/html' } }] });
+    expect(tl.events[0]!.media?.mimeType).toBeUndefined();
+  });
+});

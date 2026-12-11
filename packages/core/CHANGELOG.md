@@ -43,6 +43,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **`fromTL3` keeps `media.mimeType`.** A PDS blob URL has no file extension, so
+  the resolver recognises it as an image only by its MIME type; the importer was
+  dropping that field, and such media stopped rendering after a re-import.
+
 - **Uploaded background images now display.** `resolveBackgroundImageUrl()` and
   `canResolveBackgroundImage()` only accepted http(s) URLs, so the local `blob:`
   URL the authoring app uses to preview a just-uploaded background image resolved
