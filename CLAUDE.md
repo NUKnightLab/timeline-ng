@@ -13,6 +13,7 @@ Svelte 5 + TypeScript monorepo (pnpm workspaces). Run everything from the repo r
 | `pnpm og-preview` | Cloudflare worker (wrangler dev) for share-link OG cards | |
 | `pnpm dev:og` | core watch + embed + og-preview together | |
 | `pnpm contrast-lab` | Theme contrast audit tool | http://127.0.0.1:5310 |
+| `pnpm playground` | Atmosphere playground: build a timeline shell (JSON) from a repo's public event / Sifa records; not linked from authoring | http://127.0.0.1:5320 |
 | `pnpm dev` | Everything in parallel (~10 processes, usually overkill) | |
 
 Example apps in `apps/` (`pnpm --filter @timeline-ng/<name> dev`): example-svelte5 :5300,

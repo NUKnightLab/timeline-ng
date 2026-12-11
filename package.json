@@ -14,6 +14,7 @@
     "tile": "node packages/tile/bin/timeline-ng-tile.mjs",
     "og-preview": "pnpm --filter @timeline-ng/og-preview dev",
     "contrast-lab": "pnpm --filter @timeline-ng/contrast-lab dev",
+    "playground": "pnpm --filter @timeline-ng/playground dev",
     "typecheck": "pnpm -r typecheck",
     "fonts:extract": "node scripts/fonts/extract-tl3-pairings.mjs && node scripts/fonts/generate-pairings.mjs",
     "fonts:fetch": "node scripts/fonts/fetch-fonts.mjs && node scripts/fonts/fetch-licenses.mjs",
