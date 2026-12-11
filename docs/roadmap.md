@@ -304,6 +304,10 @@ doing so; it is simply no longer the only thing hover has to work with.
   Would need an `at://` parsing branch plus sharing the per-app record-shape knowledge with
   `core`/`player`, following the existing async-resolve pattern (Bluesky/Twitter/TikTok).
   Notably the only path for Grain/Plyr, which have no confirmed web-view URL to fall back on.
+- **Embedding webtiles as a media type** (`at://…/ing.dasl.masl`, appmosphe.re URLs) —
+  investigated 2026-12-11, not started. Needs `@dasl/tile-loader` in the player, loaded
+  lazily; the iframe URL can't be built from the `at://` string. Plan, findings and open
+  questions are in [webtile-media.md](webtile-media.md).
 
 ### Opening a published timeline twice made two drafts — fixed, with one case left open
 

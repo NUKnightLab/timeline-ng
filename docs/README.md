@@ -11,6 +11,7 @@ are referenced from source.
 | | |
 |---|---|
 | [atproto-devnet.md](atproto-devnet.md) | Running a local ATProto PDS with OAuth write scopes, for browser development. |
+| [atmosphere-playground.md](atmosphere-playground.md) | The standalone page that builds a timeline shell (JSON) from a repo's public records: how it works, how to run and deploy it, and what the source survey found. |
 | [publishing.md](publishing.md) | How the two npm packages are released. Tag push, not `npm publish`. |
 | [phase1-sync-conflicts-by-hand.md](phase1-sync-conflicts-by-hand.md) | The sync-conflict scenarios as a sequence you can drive by hand. |
 
@@ -19,6 +20,8 @@ are referenced from source.
 | | |
 |---|---|
 | [roadmap.md](roadmap.md) | Accessibility and feature work, partly from a review of TimelineJS3's open issues. The canonical list. |
+| [webtile-media.md](webtile-media.md) | Embedding any webtile (`at://…/ing.dasl.masl`, appmosphe.re URLs) as a media type. Investigated, not started: what the loader needs, what was verified, the plan. |
+| [panproto-adapters.md](panproto-adapters.md) | Declarative adapters, and whether panproto should run them. Considered, not started: what it offers, why it does not fit yet, what to do first. |
 | [collaboration-findings.md](collaboration-findings.md) | A running log of what using collaborative editing actually turned up — defects, causes, what is still open. Dated entries, left in place. |
 
 ## Design and history
