@@ -62,10 +62,16 @@ aws s3 sync --only-show-errors --acl public-read packages/authoring/dist s3://$B
     --cache-control "public, max-age=31536000, immutable" \
   && aws s3 sync --only-show-errors --acl public-read packages/embed/dist s3://$BUCKET/ng/embed/ \
     --exclude "*" --include "*.html" \
+    --cache-control "no-cache" \
+  && aws s3 sync --only-show-errors --acl public-read apps/atmo-playground/dist s3://$BUCKET/ng/playground/ \
+    --exclude "*.html" \
+    --cache-control "public, max-age=31536000, immutable" \
+  && aws s3 sync --only-show-errors --acl public-read apps/atmo-playground/dist s3://$BUCKET/ng/playground/ \
+    --exclude "*" --include "*.html" \
     --cache-control "no-cache"
 if [ $? -ne 0 ]; then
   echo "Deployment failed." >&2
   exit 1
 else
-  echo "Deployment to s3://$BUCKET/ng/ successful."
+  echo "Deployment to s3://$BUCKET/ng/ successful (playground at /ng/playground/)."
 fi
