@@ -91,3 +91,37 @@ zone) the first time from a given machine.
 - Responses are served with `Cache-Control: public, max-age=300`. There's no
   edge/KV caching yet — worth adding later if crawler traffic volume makes
   it worthwhile.
+
+## Unfurling embed URLs (Cloudflare Single Redirect rule)
+
+Chat crawlers pasted an `/ng/embed/` URL see no OG tags (it's a static SPA). A
+zone rule on `knightlab.com` sends them to the share page instead. Rules →
+Redirect Rules → Create rule ("Single Redirect"), not managed in this repo:
+
+**When** (custom filter expression):
+
+```
+starts_with(http.request.uri.path, "/ng/embed")
+and http.request.uri.query contains "src="
+and (
+  lower(http.user_agent) contains "slackbot"
+  or lower(http.user_agent) contains "facebookexternalhit"
+  or lower(http.user_agent) contains "twitterbot"
+  or lower(http.user_agent) contains "linkedinbot"
+  or lower(http.user_agent) contains "discordbot"
+  or lower(http.user_agent) contains "whatsapp"
+  or lower(http.user_agent) contains "telegrambot"
+  or lower(http.user_agent) contains "applebot"
+)
+```
+
+**Then** — Dynamic redirect, status **302**, expression:
+
+```
+concat("https://timeline.knightlab.com/ng/share?", http.request.uri.query)
+```
+
+302 rather than 301 so nothing caches the redirect for real visitors. iMessage's
+fetcher identifies as Safari plus `facebookexternalhit`/`Twitterbot` tokens, so it
+matches too (verify). Test with:
+`curl -sI -A "Slackbot-LinkExpanding 1.0" "https://timeline.knightlab.com/ng/embed/?src=…"`
