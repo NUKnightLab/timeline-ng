@@ -25,6 +25,12 @@ GET /ng/share?src=<at:// URI or https:// URL>[&plc=...][&resolver=...]
 — any embed URL can be turned into a preview URL by swapping the path and
 keeping the query string as-is.
 
+`og:image` points at `GET /ng/share/image?src=…` (same params), which proxies the
+timeline's image with clean headers. PDS blob URLs are served as attachments with a
+sandbox CSP, which Slack and iMessage reject. The proxy asks Cloudflare to downscale
+to 1200px wide (needs Image Transformations enabled on the zone) and falls back to
+the original bytes if that's unavailable.
+
 Add `&debug=1` to inspect the page in a normal browser tab: it skips the
 redirect and prints the extracted title/description/image as visible HTML
 instead. Without it, the redirect fires in well under a second, so the tags

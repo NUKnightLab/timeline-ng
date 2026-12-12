@@ -25,6 +25,7 @@ export function renderPreviewPage(
   const description = escapeHtml(og.description);
   const imageTag = og.image
     ? `<meta property="og:image" content="${escapeAttr(og.image)}" />
+    <meta property="og:image:alt" content="${title}" />
     <meta name="twitter:image" content="${escapeAttr(og.image)}" />
     <meta name="twitter:card" content="summary_large_image" />`
     : `<meta name="twitter:card" content="summary" />`;
