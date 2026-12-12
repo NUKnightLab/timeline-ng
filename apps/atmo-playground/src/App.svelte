@@ -9,7 +9,7 @@
 
   /* Known-good starting points found while scoping this page. */
   const EXAMPLES = [
-    { label: 'A Sifa profile (positions as spans)', value: 'did:plc:sb4o6cd4rpilxyqgoqktet37' },
+    { label: 'A Sifa profile (positions as spans)', value: 'did:plc:45uheisi25szrjvjurfpritx' },
     { label: 'An event organizer (atmo.rsvp)', value: 'did:plc:2zmxikig2sj7gqaezl5gntae' },
   ];
 
